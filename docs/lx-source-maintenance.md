@@ -342,3 +342,28 @@ async function probeAudio(url) {
 - **结论**：原 6 个里 5 个服务端已死（DNS 失效 / 超时 / 521 / 429），GitHub 上游和活跃合集均无真正修复的新版；仅 qdy 酷我链路可用，栖弦 5/5 平台全可播。
 - **动作**：v1.2.5 加入栖弦 → v1.2.6 默认列表精简为 `qixian + qdy`（栖弦主、qdy 兜底），失效源文件保留在 `lx-sources/` 供手动加回。
 - **验证**：230 与 240 容器双重探测，结论一致；沙箱取链 + Range 可播性验证；qdy 作对照基线全程通过。
+
+## 配置项顺序(v1.2.10 起)
+
+配置弹窗从上到下固定为「订阅 → 兜底 → 本地源/音质 → 加载规模 → 网络 → 回退」:
+
+| 顺序 | key | 说明 |
+| --- | --- | --- |
+| 1 | `subscriptionUrl` | 订阅地址(默认 `pdone/lx-music-source`)，解析全部 `latest.js` |
+| 2 | `subscriptionTtlHours` | 订阅解析缓存，默认 24h(每天刷新) |
+| 3 | `sources` | 额外音源(兜底)，**默认空**：只用订阅解析出的全部音源 |
+| 4 | `sourceDir` | 本地音源根目录 |
+| 5 | `quality` | 音质档位，默认 `320k + flac + flac24bit` |
+| 6 | `sourcePreference` | 平台优先顺序 |
+| 7 | `maxSources` | 最多加载几个，0=不限 |
+| 8 | `concurrency` | 并发加载数 |
+| 9 | `cacheTtlHours` | 脚本缓存有效期 |
+| 10 | `timeoutMs` | 单次网络超时 |
+| 11 | `fallbackOnError` | 报错回退 |
+| 12 | `fallbackOnEmpty` | 空结果回退 |
+
+要点:
+
+- 不要再把订阅清单硬编码进 `sources` —— 上游新增音源时默认值不会跟着变，会出现「只显示 10 个」的假象；留空让订阅全量生效。
+- 所有字段带 `group: "backend"`，前端统一渲染在「后端配置」分组内，顺序即上表顺序。
+- 订阅回显表格由主程序 `GET /v1/plugins/:id/subscription` 提供，可用音源排前面，全部行展示。

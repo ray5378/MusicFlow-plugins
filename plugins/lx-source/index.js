@@ -33,7 +33,7 @@ globalThis.__mfPlugin = {
   manifest: {
     id: "lx-source",
     name: "洛雪音源",
-    version: "1.2.9",
+    version: "1.2.10",
     type: "source",
     description:
       "洛雪(LX Music)音源内联运行时(纯取链):把你自己的洛雪音源 .js 直接放进 MusicFlow 沙箱执行," +
@@ -60,58 +60,50 @@ globalThis.__mfPlugin = {
     permissions: ["net", "fs", "log", "jsenv", "crypto"],
     author: "ray5378",
     homepage: "https://github.com/ray5378/MusicFlow-plugins",
-    downloadUrl: "https://github.com/ray5378/MusicFlow-plugins/releases/download/lx-source-v1.2.9/lx-source.tar.gz",
+    downloadUrl: "https://github.com/ray5378/MusicFlow-plugins/releases/download/lx-source-v1.2.10/lx-source.tar.gz",
     configSchema: [
-      {
-        key: "sources",
-        label: "音源列表",
-        type: "text-list",
-        // v1.2.9 起支持订阅地址:填 GitHub 仓库即自动解析 latest.js 源列表;下方列表作为兜底可手动增删。
-        default: [
-          "changqing=https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/main/changqing/latest.js",
-          "feichangdao=https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/main/feichangdao/latest.js",
-          "fish=https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/main/fish/latest.js",
-          "helloworld=https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/main/helloworld/latest.js",
-          "huanyin=https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/main/huanyin/latest.js",
-          "jiexiang=https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/main/jiexiang/latest.js",
-          "qdy=https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/main/qdy/latest.js",
-          "qingliang=https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/main/qingliang/latest.js",
-          "suyin=https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/main/suyin/latest.js",
-          "xinglan=https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/main/xinglan/latest.js"
-        ],
-        required: true,
-        help:
-          "一行一个洛雪音源(点 + 添加行、✕ 删除行),每行支持三种写法:\n" +
-          "1) .js 文件 URL,如 https://raw.githubusercontent.com/.../latest.js\n" +
-          "2) 本地文件名(放在「音源文件目录」下,支持子目录),如 huibq/latest.js\n" +
-          "3) 「显示名=文件名或URL」。\n" +
-          "所有加入的行都会生效;插件不预置任何音源内容,第三方音源由你自己添加并承担风险。",
-      },
       {
         key: "subscriptionUrl",
         label: "订阅地址",
         type: "url",
+        group: "backend",
         default: "https://github.com/pdone/lx-music-source",
-        help: "填 GitHub 仓库地址(如 https://github.com/pdone/lx-music-source),插件自动解析 README 里的 latest.js 为音源列表;每天按缓存 TTL 重新解析。留空=只用下方音源列表。",
+        help:
+          "填 GitHub 仓库地址(如 https://github.com/pdone/lx-music-source),插件自动解析 README 里全部 latest.js 音源并每天按缓存 TTL 刷新;留空=只用下方额外音源。",
       },
       {
         key: "subscriptionTtlHours",
         label: "订阅解析缓存(小时)",
         type: "number",
+        group: "backend",
         default: 24,
-        help: "订阅地址解析结果的缓存时长,0=每次都重新解析;默认 24 小时=每天更新一次。",
+        help:
+          "订阅地址解析结果的缓存时长,0=每次都重新解析;默认 24 小时=每天更新一次。",
+      },
+      {
+        key: "sources",
+        label: "额外音源(兜底)",
+        type: "text-list",
+        group: "backend",
+        default: [],
+        required: false,
+        help:
+          "额外音源(兜底):一行一个,留空=只用「订阅地址」解析出的全部音源(推荐)。仅在订阅解析失败或想补本地源时填写,每行支持 .js 文件 URL、本地文件名(相对「音源文件目录」)或「显示名=文件名或URL」。",
       },
       {
         key: "sourceDir",
         label: "音源文件目录",
         type: "text",
+        group: "backend",
         default: "lx-sources",
-        help: "本地 .js 音源的根目录(插件相对目录,如 lx-sources);列表里写绝对路径时忽略本项",
+        help:
+          "本地 .js 音源的根目录(插件相对目录,如 lx-sources);列表里写绝对路径时忽略本项",
       },
       {
         key: "quality",
         label: "音质",
         type: "multiselect",
+        group: "backend",
         options: [
           { value: "128k", label: "标准 128k" },
           { value: "320k", label: "较高 320k" },
@@ -119,56 +111,71 @@ globalThis.__mfPlugin = {
           { value: "flac24bit", label: "Hi-Res flac24bit" },
         ],
         default: ["320k", "flac", "flac24bit"],
-        help: "取播放链接时请求的音质档(洛雪标准档位);音源不支持该档时会明确报错并自动回退下一音源",
+        help:
+          "取播放链接时请求的音质档(洛雪标准档位);音源不支持该档时会明确报错并自动回退下一音源",
       },
       {
         key: "sourcePreference",
         label: "音源优先顺序",
         type: "text-list",
+        group: "backend",
         default: ["wy", "kg", "kw", "tx"],
-        help: "一行一个洛雪平台 key(wy/kg/kw/tx/mg)，越靠前越先尝试；未列出的平台排在最后。留空=按音源列表顺序。",
-      },
-      {
-        key: "concurrency",
-        label: "并发加载音源数",
-        type: "number",
-        default: 6,
-        help: "取链/自检时并发加载几个音源(1~8)。插件必须主线程执行(jsenv 子环境不能在 worker 里用),受默认 20 秒预算约束,音源多时需要并发才跑得完",
-      },
-      {
-        key: "cacheTtlHours",
-        label: "音源脚本缓存有效期(小时)",
-        type: "number",
-        default: 24,
-        help: "URL 音源的脚本缓存到插件目录后的有效期(小时,0=永不过期)。缓存命中时不再联网下载,出网不稳定的环境靠它把音源固化下来",
-      },
-      {
-        key: "timeoutMs",
-        label: "单次网络超时(毫秒)",
-        type: "number",
-        default: 15000,
-        help: "音源请求超时;超时视为该音源本次失败并自动回退下一音源",
+        help:
+          "一行一个洛雪平台 key(wy/kg/kw/tx/mg)，越靠前越先尝试；未列出的平台排在最后。留空=按音源列表顺序。",
       },
       {
         key: "maxSources",
         label: "最多加载音源数",
         type: "number",
+        group: "backend",
         default: 0,
-        help: "0=不限制,音源列表里所有行都会加载;>0 时只加载前 N 个(防止脚本过多吃满沙箱内存)",
+        help:
+          "0=不限制,订阅解析到的音源全部加载;>0 时只加载前 N 个(防止脚本过多吃满沙箱内存)",
+      },
+      {
+        key: "concurrency",
+        label: "并发加载音源数",
+        type: "number",
+        group: "backend",
+        default: 6,
+        help:
+          "取链/自检时并发加载几个音源(1~8)。插件必须主线程执行(jsenv 子环境不能在 worker 里用),受默认 20 秒预算约束,音源多时需要并发才跑得完",
+      },
+      {
+        key: "cacheTtlHours",
+        label: "音源脚本缓存有效期(小时)",
+        type: "number",
+        group: "backend",
+        default: 24,
+        help:
+          "URL 音源的脚本缓存到插件目录后的有效期(小时,0=永不过期)。缓存命中时不再联网下载,出网不稳定的环境靠它把音源固化下来",
+      },
+      {
+        key: "timeoutMs",
+        label: "单次网络超时(毫秒)",
+        type: "number",
+        group: "backend",
+        default: 15000,
+        help:
+          "音源请求超时;超时视为该音源本次失败并自动回退下一音源",
       },
       {
         key: "fallbackOnError",
         label: "音源报错自动回退",
         type: "switch",
+        group: "backend",
         default: true,
-        help: "某音源执行报错(403/风控/脚本异常)时自动改用下一个可用音源,并把回退轨迹记进返回 message",
+        help:
+          "某音源执行报错(403/风控/脚本异常)时自动改用下一个可用音源,并把回退轨迹记进返回 message",
       },
       {
         key: "fallbackOnEmpty",
         label: "音源空结果自动回退",
         type: "switch",
+        group: "backend",
         default: true,
-        help: "某音源返回空结果时自动改用下一个可用音源(有些音源对部分曲目没有直链)",
+        help:
+          "某音源返回空结果时自动改用下一个可用音源(有些音源对部分曲目没有直链)",
       },
     ],
     documentation:

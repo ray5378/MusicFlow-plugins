@@ -1,5 +1,5 @@
 // ============================================================================
-//  MusicFlow 外置插件：洛雪(lx)音源内联运行时(纯取链)  v1.2.3(manifest 同步)
+//  MusicFlow 外置插件：洛雪(lx)音源内联运行时(纯取链)  v1.2.4(manifest 同步)
 // ----------------------------------------------------------------------------
 //  能力：把你自己的洛雪音乐(LX Music)音源 .js 直接放进 MusicFlow 沙箱执行，
 //        按歌曲平台 ID 直查洛雪 musicUrl 换播放直链(多音源自动轮切)。
@@ -33,7 +33,7 @@ globalThis.__mfPlugin = {
   manifest: {
     id: "lx-source",
     name: "洛雪音源",
-    version: "1.2.3",
+    version: "1.2.4",
     type: "source",
     description:
       "洛雪(LX Music)音源内联运行时(纯取链):把你自己的洛雪音源 .js 直接放进 MusicFlow 沙箱执行," +
@@ -60,7 +60,7 @@ globalThis.__mfPlugin = {
     permissions: ["net", "fs", "log", "jsenv", "crypto"],
     author: "ray5378",
     homepage: "https://github.com/ray5378/MusicFlow-plugins",
-    downloadUrl: "https://github.com/ray5378/MusicFlow-plugins/releases/download/lx-source-v1.2.3/lx-source.tar.gz",
+    downloadUrl: "https://github.com/ray5378/MusicFlow-plugins/releases/download/lx-source-v1.2.4/lx-source.tar.gz",
     configSchema: [
       {
         key: "sources",
@@ -284,7 +284,17 @@ globalThis.__mfPlugin = {
         "  env:{'User-Agent':'MusicFlow-lx/1.0'}, currentScriptInfo:{rawScript:''}",
         "};",
         "globalThis.console={log:function(){},error:function(){},warn:function(){},info:function(){},debug:function(){},group:function(){},groupEnd:function(){},groupCollapsed:function(){},table:function(){},time:function(){},timeEnd:function(){}};",
-        "globalThis.setTimeout=function(fn){ if(typeof fn==='function'){ try{fn();}catch(e){} } return 1; };",
+        "globalThis.__lxState.guardTimers=[];globalThis.__lxState.timerSeq=0;",
+        "globalThis.setTimeout=function(fn,delay){",
+        "  if(typeof fn==='function'){",
+        "    var src='';try{src=Function.prototype.toString.call(fn);}catch(e){}",
+        "    // 超时守卫(回调里调 reject)同步触发会让取链在发请求前就失败;",
+        "    // 宿主已有网络超时与 3 轮泵上限,这里只登记不执行。sleep/调度器照常压平。",
+        "    if(/\\breject\\s*\\(|\\brej\\s*\\(/.test(src)){globalThis.__lxState.guardTimers.push(fn);}",
+        "    else{try{fn();}catch(e){}}",
+        "  }",
+        "  return ++globalThis.__lxState.timerSeq;",
+        "};",
         "globalThis.clearTimeout=function(){};",
         "globalThis.setInterval=function(){return 1;}; globalThis.clearInterval=function(){};",
         "globalThis.queueMicrotask=function(fn){ try{fn();}catch(e){} };",

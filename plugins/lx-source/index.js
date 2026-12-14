@@ -33,7 +33,7 @@ globalThis.__mfPlugin = {
   manifest: {
     id: "lx-source",
     name: "洛雪音源",
-    version: "1.2.7",
+    version: "1.2.8",
     type: "source",
     description:
       "洛雪(LX Music)音源内联运行时(纯取链):把你自己的洛雪音源 .js 直接放进 MusicFlow 沙箱执行," +
@@ -60,19 +60,24 @@ globalThis.__mfPlugin = {
     permissions: ["net", "fs", "log", "jsenv", "crypto"],
     author: "ray5378",
     homepage: "https://github.com/ray5378/MusicFlow-plugins",
-    downloadUrl: "https://github.com/ray5378/MusicFlow-plugins/releases/download/lx-source-v1.2.7/lx-source.tar.gz",
+    downloadUrl: "https://github.com/ray5378/MusicFlow-plugins/releases/download/lx-source-v1.2.8/lx-source.tar.gz",
     configSchema: [
       {
         key: "sources",
         label: "音源列表",
         type: "text-list",
-        // v1.2.7 起内置 5 个实测可用音源（安装即用）；列表可增删改，文件在 lx-sources/ 下。
+        // v1.2.8 起内置 10 个音源：5 个实测可用源在前 + 5 个恢复的早期源在后；列表可增删改，文件在 lx-sources/ 下。
         default: [
           "qixian=qixian/latest.js",
           "dialen=dialen/latest.js",
           "hyw=hyw/latest.js",
           "molan=molan/latest.js",
-          "qdy=qdy/latest.js"
+          "qdy=qdy/latest.js",
+          "changqing=changqing/latest.js",
+          "huibq=huibq/latest.js",
+          "ikun=ikun/latest.js",
+          "juhe=juhe/latest.js",
+          "huanyin=huanyin/latest.js"
         ],
         required: true,
         help:

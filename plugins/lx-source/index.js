@@ -1,5 +1,5 @@
 // ============================================================================
-//  MusicFlow 外置插件：洛雪(lx)音源内联运行时(纯取链)  v1.2.12(manifest 同步)
+//  MusicFlow 外置插件：洛雪(lx)音源内联运行时(纯取链)  v1.2.13(manifest 同步)
 // ----------------------------------------------------------------------------
 //  能力：把你自己的洛雪音乐(LX Music)音源 .js 直接放进 MusicFlow 沙箱执行，
 //        按歌曲平台 ID 直查洛雪 musicUrl 换播放直链(多音源自动轮切)。
@@ -33,7 +33,7 @@ globalThis.__mfPlugin = {
   manifest: {
     id: "lx-source",
     name: "洛雪音源",
-    version: "1.2.12",
+    version: "1.2.13",
     type: "source",
     description:
       "洛雪(LX Music)音源内联运行时(纯取链):把你自己的洛雪音源 .js 直接放进 MusicFlow 沙箱执行," +
@@ -60,7 +60,7 @@ globalThis.__mfPlugin = {
     permissions: ["net", "fs", "log", "jsenv", "crypto"],
     author: "ray5378",
     homepage: "https://github.com/ray5378/MusicFlow-plugins",
-    downloadUrl: "https://github.com/ray5378/MusicFlow-plugins/releases/download/lx-source-v1.2.12/lx-source.tar.gz",
+    downloadUrl: "https://github.com/ray5378/MusicFlow-plugins/releases/download/lx-source-v1.2.13/lx-source.tar.gz",
     configSchema: [
       {
         key: "subscriptionUrl",
@@ -176,6 +176,24 @@ globalThis.__mfPlugin = {
         default: true,
         help:
           "某音源返回空结果时自动改用下一个可用音源(有些音源对部分曲目没有直链)",
+      },
+      {
+        key: "verifyResolvedUrl",
+        label: "取链后校验直链可用",
+        type: "switch",
+        group: "backend",
+        default: true,
+        help:
+          "拿到直链先取前 2KB 试播一次,死链(HTTP 4xx/5xx、HTML 页面、空响应)立刻换下一个音源。关掉则「拿到 URL 就算命中」,死链会交给核心判失败、整曲判无流",
+      },
+      {
+        key: "verifyTimeoutMs",
+        label: "直链校验超时(毫秒)",
+        type: "number",
+        group: "backend",
+        default: 2500,
+        help:
+          "单个直链试播的超时;超时按死链处理并继续换源。校验和取链共用核心的候选预算,别设太大",
       },
     ],
     documentation:
@@ -449,6 +467,41 @@ globalThis.__mfPlugin = {
 
     function safeParse(s) { try { return JSON.parse(s); } catch (e) { return null; } }
     function isHttpUrl(u) { return typeof u === "string" && /^https?:\/\//i.test(u.trim()); }
+
+    // ---------------- 直链试播(v1.2.13) ----------------
+    // 为什么必须有:洛雪源脚本「能换到 URL」≠「这个 URL 能播」。changqing 这类站点在
+    // 签名失效/风控时仍返回 200 的地址,但真去取是 HTTP 521(腾讯 EdgeOne 拦)、
+    // 或者干脆吐一张 HTML。旧实现把「拿到 URL」当命中直接交给核心,核心一探即判死,
+    // 整曲落 `No playable stream`,排在后面的 10 几个源一次都没试过。
+    // 这里只取前 2KB(不下载整曲),失败即视为该源本轮无链,继续换下一个源。
+    const PROBE_UA =
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+    async function probeUrlAlive(url, timeoutMs) {
+      const t0 = Date.now();
+      try {
+        const r = await host.http(url, {
+          method: "GET",
+          headers: { Range: "bytes=0-2047", "User-Agent": PROBE_UA },
+          timeout: timeoutMs,
+        });
+        const status = Number(r && r.status) || 0;
+        const hs = (r && r.headers) || {};
+        const ct = String(hs["content-type"] || hs["Content-Type"] || "").toLowerCase();
+        const why = (r && r.error && (r.error.message || r.error)) || "";
+        if (!(status === 200 || status === 206)) {
+          return { ok: false, why: "HTTP " + (status || "?") + (why ? " " + String(why).slice(0, 40) : "") };
+        }
+        if (ct.indexOf("text/html") >= 0 || ct.indexOf("application/json") >= 0) {
+          return { ok: false, why: "非音频响应 " + ct.slice(0, 24) };
+        }
+        const bodyLen = String((r && r.body) || "").length;
+        const declared = Number(hs["content-length"] || hs["Content-Length"] || 0) || 0;
+        if (!bodyLen && !declared) return { ok: false, why: "空响应(0 字节)" };
+        return { ok: true, ms: Date.now() - t0, ct: ct.slice(0, 20) || "?", bytes: bodyLen || declared };
+      } catch (e) {
+        return { ok: false, why: "探针异常 " + String((e && e.message) || e).slice(0, 40) };
+      }
+    }
 
     // ---------------- 指纹:隔离每个音源的 jsenv 子环境与加载结果缓存 ----------------
     // 目标:同一个下标换了脚本时,绝不能再命中上一次的子环境/缓存(否则改完音源列表
@@ -977,6 +1030,8 @@ globalThis.__mfPlugin = {
       const pf = filterByPlatform(ready, song);
       const list = pf.list;
       const conc = Math.min(clamp(cfgNum("concurrency", 6), 1, 12, 6), list.length);
+      const verifyOn = kind === "url" && cfgOn("verifyResolvedUrl", true);
+      const verifyMs = clamp(cfgNum("verifyTimeoutMs", 2500), 500, 15000, 2500);
       const t0 = Date.now();
       const trace = [];
       let cursor = 0;
@@ -986,6 +1041,9 @@ globalThis.__mfPlugin = {
         return kind === "url"
           ? (isHttpUrl(val) || !!(val && (isHttpUrl(val.url) || isHttpUrl(val.playUrl))))
           : !!(val && (val.songs ? val.songs.length : Array.isArray(val) ? val.length : 1));
+      }
+      function urlOf(val) {
+        return typeof val === "string" ? val.trim() : String((val && (val.url || val.playUrl)) || "").trim();
       }
       return await new Promise(function (resolve, reject) {
         function pump() {
@@ -998,12 +1056,29 @@ globalThis.__mfPlugin = {
             Promise.resolve()
               .then(function () { return fn(rec); })
               .then(
-                function (val) {
-                  running--;
-                  if (done) return;
+                async function (val) {
+                  // 注意:running 的递减放在下面各出口处 —— 校验期间必须继续占位,
+                  // 否则「其余源都已完成 + 游标到底」会让收尾分支提前判「全部无结果」。
                   const ms = Date.now() - ts;
+                  if (done) { running--; return; }
                   if (usable(val)) {
+                    const u = urlOf(val);
+                    // v1.2.13:校验失败不算命中 —— 记死链、放掉名额、继续泵下一个源。
+                    if (verifyOn && isHttpUrl(u)) {
+                      const pv = await probeUrlAlive(u, verifyMs);
+                      if (done) { running--; return; }
+                      if (!pv.ok) {
+                        trace.push(rec.name + "(死链 " + pv.why + ")");
+                        log(kind + " 直链不可用 " + rec.name + " -> " + pv.why + "(取链 " + ms +
+                          "ms),换下一个音源");
+                        running--;
+                        pump();
+                        return;
+                      }
+                      log(kind + " 直链校验通过 " + rec.name + " " + pv.ms + "ms(" + pv.ct + " " + pv.bytes + "B)");
+                    }
                     done = true;
+                    running--;
                     log(kind + " 命中 " + rec.name + " " + ms + "ms(第 " + no + "/" + list.length +
                       " 个,并发 " + conc + ",平台 " + (pf.key || "-") + ",累计 " + (Date.now() - t0) + "ms)");
                     const out = val && val.trace ? val : Object.assign({}, val || {}, {
@@ -1013,6 +1088,7 @@ globalThis.__mfPlugin = {
                     resolve(out);
                     return;
                   }
+                  running--;
                   if (!fbEmpty) { done = true; reject(new Error("空结果")); return; }
                   trace.push(rec.name + "(空结果)");
                   log(kind + " 空结果,继续下一个音源: " + rec.name + "(" + ms + "ms)");
@@ -1233,11 +1309,15 @@ globalThis.__mfPlugin = {
         try {
           const r = await withFallback("url", async (rec) => {
             const url = await resolveStreamUrl(rec, song);
-            cacheUrl([songKey(song), songTitleKey(song)], url);
+            // 缓存挪到「校验通过之后」再写(v1.2.13):死链不进缓存,否则同曲下次直接
+            // 命中缓存里的死 URL,连换源机会都没有。
             return { url: url, source: rec.name };
           }, song);
           const url = r && (typeof r === "string" ? r : (r.url || r.playUrl || ""));
-          if (isHttpUrl(url)) return url;
+          if (isHttpUrl(url)) {
+            cacheUrl([songKey(song), songTitleKey(song)], url);
+            return url;
+          }
           const msg = r && r.message ? String(r.message).slice(0, 160) : "无可用直链";
           log("resolveStream 未命中(" + songKey(song) + "): " + msg);
           return "";

@@ -1,5 +1,7 @@
-# lx-source (v1.2.12, pure stream resolver)
+# lx-source (v1.2.13, pure stream resolver)
 
+> **v1.2.13**: 命中后**先校验直链**（Range 取前 2KB，默认 2.5s 超时）。洛雪源脚本「换到 URL」不等于「这个 URL 能播」：changqing 这类站点在签名失效/风控时照样返回地址，真去取是 HTTP 521 或 HTML，旧逻辑把它当命中交给核心，核心一探即判死、整曲落 `No playable stream`，后面十几个源一次都没试。现在死链记一枚 trace（`源名(死链 HTTP 521)`）后立刻换下一个源；死链也不再写进直链缓存。对应两个配置项：「取链后校验直链可用」（默认开）、「直链校验超时(毫秒)」（默认 2500）。
+>
 > **v1.2.12**: 取链改「并发轮切 + 命中即返回」。旧实现串行试 20 个源(单源最长 15s),只要前面几个慢/空就必然撞上核心的 `candidate source timeout`;现在按「并发加载音源数」起 worker 池、任一源拿到直链立即返回,并按歌曲平台 key(wy/kg/kw/tx/mg)先过滤音源(不匹配的平台不再白等超时),日志打出「命中源 / 单源耗时 / 第几个 / 累计耗时」。音源加载同样由串行改为并发。
 >
 > **v1.2.11**: 「额外音源(兜底)」默认填入 5 个本地手填源 (qixian / dialen / hyw / molan / qdy)，追加在订阅解析结果之后；与订阅同名的源按名称去重，不会重复加载。
@@ -37,9 +39,9 @@ friends.
 - Single audited network exit: source scripts reach the network only through
   the host-injected jsenv HTTP bridge (requires backend >= v4.0.74).
 - Source-level auto fallback: sources are raced concurrently (`concurrency`
-  workers), the first source that yields a playable URL wins and the rest are
-  abandoned; per-source errors/empty results are traced into the log together
-  with the winning source and its latency.
+  workers). A source only wins once its URL passes a 2KB range probe
+  (`verifyResolvedUrl`); dead links (4xx/5xx, HTML, empty body) are traced and
+  the next source is tried immediately. Winning source and latency are logged.
 - Verified live (2026-10): kuwo (qdy source) and netease (tongyi/xinghai,
   flac capable) resolve real playable URLs by ID; qq/kugou/migu upstreams
   are currently dead and simply fail over.

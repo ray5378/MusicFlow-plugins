@@ -1,7 +1,7 @@
 {
   "id": "lx-source",
   "name": "洛雪音源",
-  "version": "1.2.12",
+  "version": "1.2.13",
   "type": "source",
   "description": "洛雪(LX Music)音源内联运行时(纯取链):把你自己的洛雪音源 .js 直接放进 MusicFlow 沙箱执行,按歌曲平台 ID 直查洛雪 musicUrl 换播放直链(多音源自动轮切),供核心取链兜底跨插件调用。不提供搜索/歌单/推荐/歌词/封面 —— 洛雪官方协议(request actions 只有 musicUrl/lyric/pic)根本不支持搜索,实测音源搜索自答 0/12,这些能力全部移除;找歌由 go-music-dl 等插件负责。注意:本插件会在你的 MusicFlow 服务进程内执行第三方音源脚本,等价于运行不是你写的程序,请只添加你信任的音源;默认不启用。",
   "capabilities": [
@@ -38,7 +38,7 @@
   ],
   "author": "ray5378",
   "homepage": "https://github.com/ray5378/MusicFlow-plugins",
-  "downloadUrl": "https://github.com/ray5378/MusicFlow-plugins/releases/download/lx-source-v1.2.12/lx-source.tar.gz",
+  "downloadUrl": "https://github.com/ray5378/MusicFlow-plugins/releases/download/lx-source-v1.2.13/lx-source.tar.gz",
   "configSchema": [
     {
       "key": "subscriptionUrl",
@@ -169,6 +169,22 @@
       "default": true,
       "help": "某音源返回空结果时自动改用下一个可用音源(有些音源对部分曲目没有直链)",
       "group": "backend"
+    },
+    {
+      "key": "verifyResolvedUrl",
+      "label": "取链后校验直链可用",
+      "type": "switch",
+      "default": true,
+      "help": "拿到直链先取前 2KB 试播一次,死链(HTTP 4xx/5xx、HTML 页面、空响应)立刻换下一个音源。关掉则「拿到 URL 就算命中」,死链会交给核心判失败、整曲判无流",
+      "group": "backend"
+    },
+    {
+      "key": "verifyTimeoutMs",
+      "label": "直链校验超时(毫秒)",
+      "type": "number",
+      "default": 2500,
+      "help": "单个直链试播的超时;超时按死链处理并继续换源。校验和取链共用核心的候选预算,别设太大",
+      "group": "backend"
     }
   ],
   "documentation": "### 功能(纯取链)\n把洛雪音乐音源 .js 直接跑在 MusicFlow 沙箱里,按歌曲的平台 ID 直查洛雪 musicUrl 换播放直链,\n多音源自动轮切(报错/无链自动切下一个)。供核心取链兜底跨插件调用:go-music-dl 等本尊插件\n重搜+全平台都取不到可播直链时,核心对本插件调 resolveStream —— 按歌曲 sourceData 里的\n平台原生 ID(网易云 ID/酷我 ID…)直接换链,不需要搜索。实测可用:kuwo(全豆要)、netease(统一/星海,支持 flac 无损)。\n\n### 能力边界(为什么不提供搜索)\n洛雪官方协议的 request actions 只有 musicUrl(在线源)/musicUrl+lyric+pic(本地源),\n根本没有 musicSearch —— 搜索从来不是洛雪生态的能力,实测 12 音源搜索自答 0/12。\n因此本插件 capabilities 只声明 stream,搜索/歌单/推荐/歌词/封面一律由 go-music-dl 等插件提供。\n\n### 风险提示\n本插件会在你的 MusicFlow 服务进程内执行第三方音源脚本,等同于运行不是你写的程序;\n插件不预置任何音源内容。请只添加你信任的音源,并建议在家庭局域网内自用。\n\n### 配置\n- 音源列表:一行一个(点 + 添加行、✕ 删除行),每行是 URL 或本地文件名(可带「显示名=...」);旧版分号分隔格式仍兼容;\n- 音质档、超时、最大音源数;\n- 回退:音源报错 / 无链自动回退到下一个可用音源(可分别开关)。\n\n### 失败可见\n下载失败、语法错、顶层抛错(如要求去官网下载新版)、未注册任何源、取链 403/超时,\n都会给出原文与脚本位置,并记录回退轨迹,绝不静默返回空结果。\n\n### 音源 URL 与「已加载但未注册任何源」\n音源 URL 一律用 https://raw.githubusercontent.com/<owner>/<repo>/<分支>/<路径> 直链:实测部分内网环境可达 raw.githubusercontent.com 但不可达 cdn.jsdelivr.net,用 jsdelivr 会直接「音源下载失败」。\n「已加载但未注册任何源」= 文件下载成功且脚本已在沙箱里执行,但没有完成 sources 注册,常见于该音源依赖浏览器环境(window/document/localStorage),或需要宿主下发运行期配置才能初始化。\n排查看「测试」结果明细里的诊断后缀 (state=…,handlers=N,net=M):handlers=0 且 net=0 说明脚本没挂上任何 lx 监听;handlers>0 说明脚本执行了、注册卡在网络或宿主能力;net>0 说明沙箱网络桥已通。\n\n### v1.2.3 修复并发假告警\n旧版在洗版/下载批次并发取链时,会并发重复加载同一音源,多个加载算出同一个沙箱环境名,后到者把先到者正在探针的环境销毁,先到者读到空状态 → 误报「已加载但未注册任何源」(240 实测:同一源 1 秒被加载 17 次,changqing 假失败 74/108、ikun 85/96、juhe 30/30)。v1.2.3 起四道防线:同一音源同一时刻只加载一次(在途去重)、同指纹复用环境不再 destroy+create、失败结果按 30s 短 TTL 重试(坏源不再被永久缓存,也不会每次取链都重载)、同一指纹的告警只记一次。持续报错且 handlers=0 net=0 才说明是音源脚本自身的问题。",
@@ -216,6 +232,14 @@
         "cacheTtlHours": {
           "label": "Source script cache TTL (hours)",
           "help": "How long a downloaded source script stays cached on disk (0 = never expire). Cache hits skip the network entirely."
+        },
+        "verifyResolvedUrl": {
+          "label": "Verify resolved URL",
+          "help": "Probe the resolved URL with a 2KB range request before accepting it; dead links (4xx/5xx, HTML page, empty body) move on to the next source immediately."
+        },
+        "verifyTimeoutMs": {
+          "label": "URL verify timeout (ms)",
+          "help": "Timeout of the per-URL probe; a timeout counts as a dead link. Shares the core candidate budget."
         }
       },
       "documentation": "### Features (pure stream resolving)\nRuns LX Music source scripts inside the MusicFlow QuickJS sandbox and resolves playable URLs by the song's platform ID via the LX musicUrl action, with automatic multi-source rotation. Consumed by the core stream-fallback: when the owning provider (go-music-dl etc.) fails on every platform, the core calls resolveStream with the song's sourceData (native platform IDs) — no search involved. Verified live: kuwo (qdy) and netease (tongyi/xinghai, flac capable).\n\n### Capability boundary (why no search)\nThe LX official protocol defines only musicUrl (online sources) / musicUrl+lyric+pic (local). There is no musicSearch action — search was never part of the LX ecosystem; measured search self-answer rate is 0/12. Hence this plugin declares only the stream capability; search/playlists/recommend/lyrics/covers belong to go-music-dl and friends.\n\n### Warning\nExecutes third-party scripts in your MusicFlow process; add only sources you trust.\n\n### Config\n- Sources: one per row (use + to add, ✕ to remove), each a URL or local file name (support 'Name=...' rename); the legacy semicolon-separated format is still accepted;\n- Quality / timeout / max sources;\n- Fallback on error and on empty (auto-switch to the next working source).\n\n### Source URLs and 'loaded but no sources registered'\nAlways use raw.githubusercontent.com direct links (https://raw.githubusercontent.com/<owner>/<repo>/<branch>/<path>): on some LAN setups raw.githubusercontent.com is reachable while cdn.jsdelivr.net is not, so jsdelivr URLs fail with 'download failed'.\n'Loaded but no sources registered' means the file downloaded and the script ran inside the sandbox, yet it never registered its sources — usually because the source needs a browser environment (window/document/localStorage) or runtime config pushed by the host.\nRead the (state=…,handlers=N,net=M) diagnostic suffix in the Test result: handlers=0 with net=0 means no lx listener was attached at all; handlers>0 means the script ran but registration is blocked on network or host capabilities; net>0 means the sandbox network bridge works.\n\n### Failure visibility\nDownload errors, syntax errors, top-level throws, sources registering nothing, 403/timeouts are all reported with the original message; silent empty results never happen."

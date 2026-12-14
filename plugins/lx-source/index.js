@@ -1,5 +1,5 @@
 // ============================================================================
-//  MusicFlow 外置插件：洛雪(lx)音源内联运行时(纯取链)  v1.2.13(manifest 同步)
+//  MusicFlow 外置插件：洛雪(lx)音源内联运行时(纯取链)  v1.2.15(manifest 同步)
 // ----------------------------------------------------------------------------
 //  能力：把你自己的洛雪音乐(LX Music)音源 .js 直接放进 MusicFlow 沙箱执行，
 //        按歌曲平台 ID 直查洛雪 musicUrl 换播放直链(多音源自动轮切)。
@@ -33,7 +33,7 @@ globalThis.__mfPlugin = {
   manifest: {
     id: "lx-source",
     name: "洛雪音源",
-    version: "1.2.13",
+    version: "1.2.15",
     type: "source",
     description:
       "洛雪(LX Music)音源内联运行时(纯取链):把你自己的洛雪音源 .js 直接放进 MusicFlow 沙箱执行," +
@@ -953,6 +953,52 @@ globalThis.__mfPlugin = {
       return String((song && song.id) || "");
     }
 
+    // 音质档位阶梯(从高到低) —— v1.2.15「多选音质,从高到低索取」正式实现。
+    //
+    // 背景:洛雪 `musicUrl` 的 `type` 是**单值**参数,旧实现只取用户勾选列表的第一个
+    // (`q[0]`),而默认列表 ["320k","flac","flac24bit"] 首位是 320k —— 于是本插件
+    // 永远只问有损链。240 真机洗版分布里 `lx-source/*/BELOW_BAR`(192/320 档低于
+    // lossless 门槛)占它全部候选的绝大多数,就是这个原因。
+    //
+    // 现在的语义(三条,缺一条都不算"多选生效"):
+    //   ① 档位排队:用户勾选的档位按音质降序 —— flac24bit > flac > 320k > 128k,
+    //      未知/自定义档位按配置原序附在末尾(向前兼容);源脚本声明了 `qualitys`
+    //      就只在这些档里问,免得白等一个必然「不支持该音质」的超时。
+    //   ② 逐档索取:某一档报错/无返回/超预算就自动降档,而不是一次失败就换源。
+    //   ③ **档位不符不算命中**:请求无损档(flac/flac24bit)却拿到 .mp3 这类有损链时,
+    //      说明该源在无视 type 自答,把它当命中等于把「洗版要 flac」变成「永远是 mp3」。
+    //      这类链只作兜底,继续往下降;全部档位都不匹配才回落兜底(有链可播优先于无链)。
+    const QUALITY_LADDER = ["flac24bit", "flac", "320k", "128k"];
+    const LOSSLESS_TIER = { flac: 1, flac24bit: 1 };
+
+    /** 直链容器粗判:lossless / lossy / unknown(只读 URL,不发请求,零成本)。 */
+    function containerOf(url) {
+      let p = "";
+      try { p = String(url || "").split("?")[0].split("#")[0].toLowerCase(); } catch (e) { return "unknown"; }
+      if (/\.(flac|wav|ape|alac|aif|aiff)$/.test(p)) return "lossless";
+      if (/\.(mp3|m4a|aac|ogg|opus|wma)$/.test(p)) return "lossy";
+      return "unknown";
+    }
+
+    function qualityPlan(list, rec, sid) {
+      const enabled = (Array.isArray(list) && list.length ? list : ["320k"])
+        .map(function (s) { return String(s).trim(); })
+        .filter(Boolean);
+      // 已知档位按音质降序;未知/自定义档位按配置原序附在末尾(向前兼容)。
+      const known = QUALITY_LADDER.filter(function (q) { return enabled.indexOf(q) >= 0; });
+      const unknown = enabled.filter(function (q) { return QUALITY_LADDER.indexOf(q) < 0; });
+      let plan = known.concat(unknown);
+      if (!plan.length) plan = ["320k"];
+      try {
+        const qs = (rec && rec.srcInfo && rec.srcInfo[sid] && rec.srcInfo[sid].qualitys) || [];
+        if (Array.isArray(qs) && qs.length) {
+          const hit = plan.filter(function (q) { return qs.indexOf(q) >= 0; });
+          if (hit.length) plan = hit;
+        }
+      } catch (e) { /* 声明读不到就不限制 */ }
+      return plan;
+    }
+
     // 用洛雪 musicUrl action 取直链;song.extra.lx 里保存了搜索时的原始 musicInfo
     async function resolveStreamUrl(rec, song) {
       const ids = sourceIdsWithAction(rec, ["musicUrl"]);
@@ -967,16 +1013,55 @@ globalThis.__mfPlugin = {
         const sid = nativeSongIdOf(song);
         musicInfo = { songmid: sid, hash: sid, id: sid, name: song && (song.name || song.title), singer: song && song.artist, albumName: song && song.album, source: lxSourceKeyOf(song) };
       }
-      const q = cfgArr("quality");
-      const quality = q.length ? q[0] : "320k";
+      const qList = cfgArr("quality");
+      // 单源降档预算:一档失败可能吃满沙箱 3 轮 × 8s,而核心候选超时只有 30s。
+      // 超预算就不再往下降,交给 withFallback 换下一个音源(降档是兜底,不是死磕)。
+      const budgetMs = clamp(cfgNum("qualityDowngradeBudgetMs", 8000), 1000, 25000, 8000);
+      // 无损档严格匹配:开(默认)= 请求无损却回有损链时不认命中,继续降档;
+      // 关 = 旧语义(拿到 URL 就算命中,哪怕档位不匹配)。
+      const strictLossless = cfgOn("losslessStrict", true);
       let lastErr = null;
       for (let i = 0; i < ids.length; i++) {
-        try {
-          const v = await callAction(rec, ids[i].action, { type: quality, musicInfo: musicInfo }, ids[i].id);
-          const url = typeof v === "string" ? v : (v && typeof v === "object" ? (v.url || v.playUrl || "") : "");
-          if (!isHttpUrl(url)) throw new Error("返回的不是有效直链: " + String(url).slice(0, 80));
-          return url;
-        } catch (e) { lastErr = e; }
+        const plan = qualityPlan(qList, rec, ids[i].id);
+        const t0 = Date.now();
+        let bestUrl = "";   // 兜底:本音源拿到的最好一条(档位递减,先拿到的是更高档)
+        let bestTier = "";
+        for (let k = 0; k < plan.length; k++) {
+          const quality = plan[k];
+          let url = "";
+          try {
+            const v = await callAction(rec, ids[i].action, { type: quality, musicInfo: musicInfo }, ids[i].id);
+            url = typeof v === "string" ? v : (v && typeof v === "object" ? (v.url || v.playUrl || "") : "");
+            if (!isHttpUrl(url)) throw new Error("返回的不是有效直链: " + String(url).slice(0, 80));
+          } catch (e) {
+            lastErr = e;
+            const em = String((e && e.message) || e).slice(0, 80);
+            if (Date.now() - t0 > budgetMs) {
+              log("降档预算耗尽(" + (Date.now() - t0) + "ms>=" + budgetMs + "),停止降档: " + quality + " -> " + em);
+              break;
+            }
+            continue;
+          }
+          const got = containerOf(url);
+          const mismatch = strictLossless && !!LOSSLESS_TIER[quality] && got === "lossy";
+          if (!mismatch) {
+            if (k > 0 || bestUrl) {
+              log("取链命中 档位=" + quality + "(实际 " + got + ",第 " + (k + 1) + "/" + plan.length + " 档," + (Date.now() - t0) + "ms)");
+            }
+            return url;
+          }
+          // 请求无损却只回有损:留作兜底,继续往下降档找真正的无损链。
+          if (!bestUrl) { bestUrl = url; bestTier = quality; }
+          log("档位降级 " + quality + " 只拿到 " + got + "(源未按 type 返链),继续下一档 " + (plan[k + 1] || "(无)"));
+          if (Date.now() - t0 > budgetMs) {
+            log("降档预算耗尽(" + (Date.now() - t0) + "ms>=" + budgetMs + "),用兜底链: " + bestTier);
+            break;
+          }
+        }
+        if (bestUrl) {
+          log("档位均无匹配质量,回落 " + bestTier + " 的 " + containerOf(bestUrl) + " 链(优先保证可播)");
+          return bestUrl;
+        }
       }
       throw lastErr || new Error("musicUrl 全部候选源失败");
     }

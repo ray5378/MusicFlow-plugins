@@ -10,11 +10,19 @@
 
 - `lx-source` 是**纯取链**插件：不搜索，只按歌曲的平台原生 ID（`sourceData`）调用洛雪协议的 `musicUrl` 换播放直链，供核心 stream-fallback 跨插件兜底。
 - 洛雪官方协议只有 `musicUrl`（在线源）/ `musicUrl+lyric+pic`（本地源），**没有 `musicSearch`**——所以别指望音源能搜歌，找歌是 `go-music-dl` 的事。
-- 内置音源脚本放在 `plugins/lx-source/lx-sources/<名字>/latest.js`，由 `scripts/pack.sh` 随 tarball 一起分发到 `files/lx-sources/`，实现「安装即用」。
+- 音源有三种来源：①**订阅地址**（v1.2.9 起为默认）——配置 `subscriptionUrl` 为 GitHub 仓库地址，插件解析 README 里的 `latest.js` 链接生成音源列表，前端单独回显解析结果与可用性；②**手动音源列表** `sources`（URL 或本地文件名），作为订阅失败时的兜底；③本地脚本 `plugins/lx-source/lx-sources/<名字>/latest.js`，随 tarball 分发，可手动加回。
 - 默认加载哪些源，由**两处**的 `configSchema` 中 `sources.default` 决定，必须保持一致：
   - `index.js` manifest（CRLF 行尾，配置有 fallback 到这里）
   - `plugin.json`（LF 行尾，宿主权威 manifest）
-- 当前默认（v1.2.6 起）：`qixian`（栖弦，主）+ `qdy`（全豆要，酷我兜底）。
+- 当前默认（v1.2.9 起）：`subscriptionUrl=https://github.com/pdone/lx-music-source`；手动列表兜底为健康报告中的 10 个可用源（changqing / feichangdao / fish / helloworld / huanyin / jiexiang / qdy / qingliang / suyin / xinglan）。
+
+### 0.1 订阅地址与回显（v1.2.9）
+
+- 前端配置项「订阅地址」接受 GitHub 仓库 URL（如 `https://github.com/pdone/lx-music-source`）或 raw README URL；插件转换为 `https://gh-proxy.org/raw.githubusercontent.com/<owner>/<repo>/main/README.md` 拉取，解析其中所有 `latest.js` 链接。
+- 240 实测原始 `raw.githubusercontent.com` 直链常 20～25s 或超时，gh-proxy 加速链接 1～4s 且内容一致，故默认走加速链接。
+- 解析结果会与手动列表合并（按显示名去重，订阅优先）；前端配置弹窗单独回显「订阅解析结果」表格，逐行显示名称、订阅 URL、是否可用、版本与错误摘要。
+- 可用性取自插件 `health()` 的真实加载结果（`ready`=可用，其余=不可用），不是只看上游健康图片。
+- `subscriptionTtlHours=24` 表示每天重新解析一次；0 表示每次调用都重新解析。
 
 ---
 

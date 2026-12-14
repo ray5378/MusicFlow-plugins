@@ -33,7 +33,7 @@ globalThis.__mfPlugin = {
   manifest: {
     id: "lx-source",
     name: "洛雪音源",
-    version: "1.2.8",
+    version: "1.2.9",
     type: "source",
     description:
       "洛雪(LX Music)音源内联运行时(纯取链):把你自己的洛雪音源 .js 直接放进 MusicFlow 沙箱执行," +
@@ -55,29 +55,29 @@ globalThis.__mfPlugin = {
     // resolveStream(纯取链兜底入口)同理:首次冷启动要把 12 个音源脚本下载+在 jsenv
     // 里执行完才有链可换,20s 默认预算实测必超时(240 真机实测
     // 「沙箱限制:单次调用超时(配额 20000ms)」),故与 test 同级给 300s。
-    longRunning: { test: 300000, health: 300000, resolveStream: 300000 },
-    longRunningInMain: ["test", "health", "resolveStream"],
+    longRunning: { test: 300000, health: 300000, resolveStream: 300000, subscription: 300000 },
+    longRunningInMain: ["test", "health", "resolveStream", "subscription"],
     permissions: ["net", "fs", "log", "jsenv", "crypto"],
     author: "ray5378",
     homepage: "https://github.com/ray5378/MusicFlow-plugins",
-    downloadUrl: "https://github.com/ray5378/MusicFlow-plugins/releases/download/lx-source-v1.2.8/lx-source.tar.gz",
+    downloadUrl: "https://github.com/ray5378/MusicFlow-plugins/releases/download/lx-source-v1.2.9/lx-source.tar.gz",
     configSchema: [
       {
         key: "sources",
         label: "音源列表",
         type: "text-list",
-        // v1.2.8 起内置 10 个音源：5 个实测可用源在前 + 5 个恢复的早期源在后；列表可增删改，文件在 lx-sources/ 下。
+        // v1.2.9 起支持订阅地址:填 GitHub 仓库即自动解析 latest.js 源列表;下方列表作为兜底可手动增删。
         default: [
-          "qixian=qixian/latest.js",
-          "dialen=dialen/latest.js",
-          "hyw=hyw/latest.js",
-          "molan=molan/latest.js",
-          "qdy=qdy/latest.js",
-          "changqing=changqing/latest.js",
-          "huibq=huibq/latest.js",
-          "ikun=ikun/latest.js",
-          "juhe=juhe/latest.js",
-          "huanyin=huanyin/latest.js"
+          "changqing=https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/main/changqing/latest.js",
+          "feichangdao=https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/main/feichangdao/latest.js",
+          "fish=https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/main/fish/latest.js",
+          "helloworld=https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/main/helloworld/latest.js",
+          "huanyin=https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/main/huanyin/latest.js",
+          "jiexiang=https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/main/jiexiang/latest.js",
+          "qdy=https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/main/qdy/latest.js",
+          "qingliang=https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/main/qingliang/latest.js",
+          "suyin=https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/main/suyin/latest.js",
+          "xinglan=https://gh-proxy.org/raw.githubusercontent.com/pdone/lx-music-source/main/xinglan/latest.js"
         ],
         required: true,
         help:
@@ -86,6 +86,20 @@ globalThis.__mfPlugin = {
           "2) 本地文件名(放在「音源文件目录」下,支持子目录),如 huibq/latest.js\n" +
           "3) 「显示名=文件名或URL」。\n" +
           "所有加入的行都会生效;插件不预置任何音源内容,第三方音源由你自己添加并承担风险。",
+      },
+      {
+        key: "subscriptionUrl",
+        label: "订阅地址",
+        type: "url",
+        default: "https://github.com/pdone/lx-music-source",
+        help: "填 GitHub 仓库地址(如 https://github.com/pdone/lx-music-source),插件自动解析 README 里的 latest.js 为音源列表;每天按缓存 TTL 重新解析。留空=只用下方音源列表。",
+      },
+      {
+        key: "subscriptionTtlHours",
+        label: "订阅解析缓存(小时)",
+        type: "number",
+        default: 24,
+        help: "订阅地址解析结果的缓存时长,0=每次都重新解析;默认 24 小时=每天更新一次。",
       },
       {
         key: "sourceDir",
@@ -340,6 +354,68 @@ globalThis.__mfPlugin = {
           if (!target) return;
           out.push({ name: name, target: target, isUrl: /^https?:\/\//i.test(target) });
         });
+      return out;
+    }
+
+    // ---- 订阅地址(v1.2.9):GitHub 仓库 → README → latest.js 订阅行 ----
+    let subCache = null; // { url, base, rows, at }
+    function subReadmeUrl(raw) {
+      const s = String(raw || "").trim();
+      if (!s) return "";
+      if (/\/README\.md$/i.test(s)) return s.replace(/^https:\/\/raw\.githubusercontent\.com\//i, "https://gh-proxy.org/raw.githubusercontent.com/");
+      const m = s.match(/^https?:\/\/(?:www\.)?github\.com\/([^/]+)\/([^/#?]+)/i);
+      if (m) return "https://gh-proxy.org/raw.githubusercontent.com/" + m[1] + "/" + m[2] + "/main/README.md";
+      return "";
+    }
+    function parseSubscriptionReadme(md, base) {
+      const out = [];
+      const re = /https:\/\/raw\.githubusercontent\.com\/[^/\s)]+\/[^/\s)]+\/main\/([^/\s)]+)\/latest\.js/g;
+      const seen = {};
+      let hit;
+      while ((hit = re.exec(String(md || ""))) !== null) {
+        const name = hit[1].replace(/[^A-Za-z0-9._-]/g, "_");
+        if (!name || seen[name] || name === "archive") continue;
+        seen[name] = 1;
+        out.push({ name: name, target: base + name + "/latest.js", isUrl: true });
+      }
+      return out;
+    }
+    async function subscriptionRows(conf) {
+      const raw = conf && Object.prototype.hasOwnProperty.call(conf, "subscriptionUrl")
+        ? conf.subscriptionUrl : cfgStr("subscriptionUrl", "");
+      const url = String(raw == null ? "" : raw).trim();
+      if (!url) return [];
+      const ttl = clamp(cfgNum("subscriptionTtlHours", 24), 0, 720, 24) * 3600 * 1000;
+      if (subCache && subCache.url === url && subCache.rows.length && Date.now() - subCache.at < ttl) return subCache.rows;
+      const readme = subReadmeUrl(url);
+      if (!readme) { log("订阅地址无法识别: " + url); return subCache && subCache.url === url ? subCache.rows : []; }
+      try {
+        const md = await httpText(readme, cfgNum("timeoutMs", 15000));
+        const base = readme.replace(/README\.md$/i, "");
+        const rows = parseSubscriptionReadme(md, base);
+        if (!rows.length) throw new Error("README 里没有解析到 latest.js 订阅项");
+        subCache = { url: url, base: base, rows: rows, at: Date.now() };
+        log("订阅解析成功: " + url + " -> " + rows.length + " 个音源");
+        return rows;
+      } catch (e) {
+        log("订阅解析失败: " + url + " -> " + ((e && e.message) || e));
+        return subCache && subCache.url === url ? subCache.rows : [];
+      }
+    }
+    async function effectiveSources(conf) {
+      const raw = conf && Object.prototype.hasOwnProperty.call(conf, "sources") ? conf.sources : cfg().sources;
+      const manual = parseList(raw);
+      const sub = await subscriptionRows(conf);
+      const seen = {};
+      const out = [];
+      for (let i = 0; i < sub.length; i++) {
+        const it = sub[i]; const k = it.name || it.target;
+        if (seen[k]) continue; seen[k] = 1; out.push(it);
+      }
+      for (let i = 0; i < manual.length; i++) {
+        const it = manual[i]; const k = it.name || it.target;
+        if (seen[k]) continue; seen[k] = 1; out.push(it);
+      }
       return out;
     }
 
@@ -699,7 +775,7 @@ globalThis.__mfPlugin = {
     }
     async function readySources() {
       const max = clamp(cfgNum("maxSources", 0), 0, 200, 0);
-      const all = parseList(cfg().sources);
+      const all = await effectiveSources();
       const items = max > 0 ? all.slice(0, max) : all;
       const out = [];
       for (let i = 0; i < items.length; i++) {
@@ -878,10 +954,35 @@ globalThis.__mfPlugin = {
 
     // ---------------- 方法(与 go-music-dl 方法面对齐) ----------------
     return {
+      // 订阅回显:解析订阅地址 → 逐源真实加载 → 前端单独展示「能不能用」
+      async subscription(config) {
+        try {
+          const conf = config && typeof config === "object" ? config : cfg();
+          const rows = await subscriptionRows(conf);
+          if (!rows.length) return { success: false, message: "订阅地址未解析到任何音源", rows: [] };
+          const all = await loadAll(rows, { force: true });
+          const out = rows.map(function (it, i) {
+            const r = all[i] || {};
+            return {
+              name: it.name || "",
+              url: it.target,
+              state: r.state || "error",
+              usable: r.state === "ready",
+              version: r.version || "",
+              sources: r.sources || [],
+              error: r.error || ""
+            };
+          });
+          const ok = out.filter(function (x) { return x.usable; }).length;
+          return { success: true, url: String(conf.subscriptionUrl || cfgStr("subscriptionUrl", "")), rows: out, message: out.length + " 个订阅音源,可用 " + ok + " 个" };
+        } catch (e) {
+          return { success: false, message: String((e && e.message) || e), rows: [] };
+        }
+      },
       async health() {
         // 口径与 test() 对齐:全量加载,不受 maxSources 限制。只扫前 N 个会把后面
         // 其实可用的音源漏掉,导致 status 被误判成 down(这是 status 约定里的错报)。
-        const items = parseList(cfg().sources);
+        const items = await effectiveSources();
         const list = await loadAll(items);
         const readyCount = list.filter((r) => r.state === "ready").length;
         // 核心 plugins/health.ts pingPlugin() 只认 {status: ok|degraded|down},缺字段会被判「未监控」:
@@ -913,7 +1014,7 @@ globalThis.__mfPlugin = {
         try {
           const conf = config && typeof config === "object" ? config : {};
           const raw = Object.prototype.hasOwnProperty.call(conf, "sources") ? conf.sources : cfg().sources;
-          const items = parseList(raw);
+          const items = await effectiveSources(conf);
           if (!items.length) {
             return { success: false, message: "未配置任何音源:请在「音源列表」里添加至少一个 .js URL 或本地文件名,再点测试。" };
           }

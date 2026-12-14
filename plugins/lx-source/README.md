@@ -1,4 +1,6 @@
-# lx-source (v1.2.0, pure stream resolver)
+# lx-source (v1.2.9, pure stream resolver)
+
+> **v1.2.9**: 新增「订阅地址」配置。填 GitHub 仓库地址后自动解析 README 中的 `latest.js` 音源列表，前端单独回显解析结果与每个音源能否使用；`subscriptionTtlHours=24` 每天刷新。原音源列表保留作兜底。
 
 > **v1.2.2**: 音源脚本随 tarball 分发（files/lx-sources/）——修复市场重装后音源全失的问题
 >

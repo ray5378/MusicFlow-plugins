@@ -351,7 +351,7 @@ async function probeAudio(url) {
 | --- | --- | --- |
 | 1 | `subscriptionUrl` | 订阅地址(默认 `pdone/lx-music-source`)，解析全部 `latest.js` |
 | 2 | `subscriptionTtlHours` | 订阅解析缓存，默认 24h(每天刷新) |
-| 3 | `sources` | 额外音源(兜底)，**默认空**：只用订阅解析出的全部音源 |
+| 3 | `sources` | 额外音源(兜底)，默认 5 个本地源(qixian/dialen/hyw/molan/qdy)，与订阅按名去重后追加 |
 | 4 | `sourceDir` | 本地音源根目录 |
 | 5 | `quality` | 音质档位，默认 `320k + flac + flac24bit` |
 | 6 | `sourcePreference` | 平台优先顺序 |
@@ -364,6 +364,7 @@ async function probeAudio(url) {
 
 要点:
 
-- 不要再把订阅清单硬编码进 `sources` —— 上游新增音源时默认值不会跟着变，会出现「只显示 10 个」的假象；留空让订阅全量生效。
+- 不要把订阅清单硬编码进 `sources` —— 上游新增音源时默认值不会跟着变，会出现「只显示 10 个」的假象。兜底只放本地/订阅里没有的源。
 - 所有字段带 `group: "backend"`，前端统一渲染在「后端配置」分组内，顺序即上表顺序。
 - 订阅回显表格由主程序 `GET /v1/plugins/:id/subscription` 提供，可用音源排前面，全部行展示。
+- v1.2.11 起兜底默认 5 个本地源；其中 hyw/qdy 订阅里也有，`effectiveSources()` 按名称去重，不会重复加载。

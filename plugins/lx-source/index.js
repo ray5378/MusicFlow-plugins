@@ -33,7 +33,7 @@ globalThis.__mfPlugin = {
   manifest: {
     id: "lx-source",
     name: "洛雪音源",
-    version: "1.2.10",
+    version: "1.2.11",
     type: "source",
     description:
       "洛雪(LX Music)音源内联运行时(纯取链):把你自己的洛雪音源 .js 直接放进 MusicFlow 沙箱执行," +
@@ -60,7 +60,7 @@ globalThis.__mfPlugin = {
     permissions: ["net", "fs", "log", "jsenv", "crypto"],
     author: "ray5378",
     homepage: "https://github.com/ray5378/MusicFlow-plugins",
-    downloadUrl: "https://github.com/ray5378/MusicFlow-plugins/releases/download/lx-source-v1.2.10/lx-source.tar.gz",
+    downloadUrl: "https://github.com/ray5378/MusicFlow-plugins/releases/download/lx-source-v1.2.11/lx-source.tar.gz",
     configSchema: [
       {
         key: "subscriptionUrl",
@@ -85,10 +85,10 @@ globalThis.__mfPlugin = {
         label: "额外音源(兜底)",
         type: "text-list",
         group: "backend",
-        default: [],
+        default: ["qixian=qixian/latest.js", "dialen=dialen/latest.js", "hyw=hyw/latest.js", "molan=molan/latest.js", "qdy=qdy/latest.js"],
         required: false,
         help:
-          "额外音源(兜底):一行一个,留空=只用「订阅地址」解析出的全部音源(推荐)。仅在订阅解析失败或想补本地源时填写,每行支持 .js 文件 URL、本地文件名(相对「音源文件目录」)或「显示名=文件名或URL」。",
+          "额外音源(兜底):默认 5 个本地源(qixian/dialen/hyw/molan/qdy),追加在订阅解析结果之后;与订阅同名的源按名称去重、不会重复加载。每行支持 .js 文件 URL、本地文件名(相对「音源文件目录」)或「显示名=文件名或URL」,清空则只用订阅音源。",
       },
       {
         key: "sourceDir",
@@ -130,7 +130,7 @@ globalThis.__mfPlugin = {
         group: "backend",
         default: 0,
         help:
-          "0=不限制,订阅解析到的音源全部加载;>0 时只加载前 N 个(防止脚本过多吃满沙箱内存)",
+          "0=不限制,订阅解析到的音源+兜底音源全部加载;>0 时只加载前 N 个(防止脚本过多吃满沙箱内存)",
       },
       {
         key: "concurrency",

@@ -1,5 +1,7 @@
-# lx-source (v1.2.10, pure stream resolver)
+# lx-source (v1.2.11, pure stream resolver)
 
+> **v1.2.11**: 「额外音源(兜底)」默认填入 5 个本地手填源 (qixian / dialen / hyw / molan / qdy)，追加在订阅解析结果之后；与订阅同名的源按名称去重，不会重复加载。
+>
 > **v1.2.10**: 配置项按「订阅 → 兜底 → 本地源/音质 → 加载规模 → 网络 → 回退」重排，「订阅地址」置顶；订阅解析出的**全部**音源自动生效（不再硬编码 10 条），「额外音源(兜底)」默认留空，仅在订阅解析失败或补本地源时填写。
 >
 > **v1.2.9**: 新增「订阅地址」配置。填 GitHub 仓库地址后自动解析 README 中的 `latest.js` 音源列表，前端单独回显解析结果与每个音源能否使用；`subscriptionTtlHours=24` 每天刷新。原音源列表保留作兜底。
@@ -45,9 +47,10 @@ friends.
 - `subscriptionUrl` - GitHub repo or README URL; every `latest.js` in its
   README becomes a source automatically, refreshed every `subscriptionTtlHours`
   (default 24h = daily).
-- `sources` - extra/fallback rows (URL or local file name). Empty by default:
-  the subscription list is used as-is, so newly added upstream sources show up
-  without editing config. (URL or local file name); the legacy
+- `sources` - extra/fallback rows (URL or local file name). Ships 5 local
+  fallbacks by default (qixian / dialen / hyw / molan / qdy), appended after the
+  subscription list and de-duplicated by name. Clear it to use the subscription
+  list only. (URL or local file name); the legacy
   semicolon-separated format is still accepted.
 - `sourceDir` - root dir for local `.js` sources (default `lx-sources`).
 - `quality` - preferred quality tier when fetching a playable URL.

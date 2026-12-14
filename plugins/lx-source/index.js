@@ -1,5 +1,5 @@
 // ============================================================================
-//  MusicFlow 外置插件：洛雪(lx)音源内联运行时(纯取链)  v1.2.4(manifest 同步)
+//  MusicFlow 外置插件：洛雪(lx)音源内联运行时(纯取链)  v1.2.12(manifest 同步)
 // ----------------------------------------------------------------------------
 //  能力：把你自己的洛雪音乐(LX Music)音源 .js 直接放进 MusicFlow 沙箱执行，
 //        按歌曲平台 ID 直查洛雪 musicUrl 换播放直链(多音源自动轮切)。
@@ -33,7 +33,7 @@ globalThis.__mfPlugin = {
   manifest: {
     id: "lx-source",
     name: "洛雪音源",
-    version: "1.2.11",
+    version: "1.2.12",
     type: "source",
     description:
       "洛雪(LX Music)音源内联运行时(纯取链):把你自己的洛雪音源 .js 直接放进 MusicFlow 沙箱执行," +
@@ -60,7 +60,7 @@ globalThis.__mfPlugin = {
     permissions: ["net", "fs", "log", "jsenv", "crypto"],
     author: "ray5378",
     homepage: "https://github.com/ray5378/MusicFlow-plugins",
-    downloadUrl: "https://github.com/ray5378/MusicFlow-plugins/releases/download/lx-source-v1.2.11/lx-source.tar.gz",
+    downloadUrl: "https://github.com/ray5378/MusicFlow-plugins/releases/download/lx-source-v1.2.12/lx-source.tar.gz",
     configSchema: [
       {
         key: "subscriptionUrl",
@@ -139,7 +139,7 @@ globalThis.__mfPlugin = {
         group: "backend",
         default: 6,
         help:
-          "取链/自检时并发加载几个音源(1~8)。插件必须主线程执行(jsenv 子环境不能在 worker 里用),受默认 20 秒预算约束,音源多时需要并发才跑得完",
+          "取链/自检时同时跑几个音源(1~12)。取链是「并发轮切 + 命中即返回」,并发越高越不容易撞上核心的候选超时;插件必须主线程执行(jsenv 子环境不能在 worker 里用)",
       },
       {
         key: "cacheTtlHours",
@@ -784,11 +784,28 @@ globalThis.__mfPlugin = {
       const max = clamp(cfgNum("maxSources", 0), 0, 200, 0);
       const all = await effectiveSources();
       const items = max > 0 ? all.slice(0, max) : all;
-      const out = [];
-      for (let i = 0; i < items.length; i++) {
-        const rec = await loadOne(items[i], i);
-        if (rec.state === "ready") out.push(rec);
-      }
+      // v1.2.12:并发加载(旧实现串行 await loadOne —— 订阅 17 个 + 兜底 5 个逐个
+      // 下载脚本并在 jsenv 里执行,单这一项就能吃掉几十秒,core 的候选超时必然先到)。
+      // 用单游标 + worker 池:`cursor++` 在 await 之前完成,无竞态;单个源加载失败置 null,
+      // 不影响同批其它源。
+      const conc = Math.min(clamp(cfgNum("concurrency", 6), 1, 12, 6), items.length || 1);
+      const recs = new Array(items.length);
+      let cursor = 0;
+      const worker = async function () {
+        for (;;) {
+          const i = cursor++;
+          if (i >= items.length) return;
+          try {
+            recs[i] = await loadOne(items[i], i);
+          } catch (e) {
+            recs[i] = null;
+          }
+        }
+      };
+      const ws = [];
+      for (let i = 0; i < conc; i++) ws.push(worker());
+      await Promise.all(ws);
+      const out = recs.filter(function (r) { return r && r.state === "ready"; });
       const pref = cfgArr("sourcePreference");
       if (pref.length) {
         const rank = (x) => { const i = pref.indexOf(x); return i < 0 ? Number.MAX_SAFE_INTEGER : i; };
@@ -925,38 +942,111 @@ globalThis.__mfPlugin = {
       return { empty: true, message: String(message || ""), trace: trace || [] };
     }
 
+    /**
+     * 平台过滤(2026-12-14 v1.2.12):洛雪音源脚本按平台注册 `sources`(kw/kg/tx/wy/mg),
+     * 拿网易云 ID 去问只支持酷狗的音源必然换个「暂不支持此音源 / 无版权」,白等一个超时。
+     * 有匹配就用匹配集(保持 preference 顺序);一条都不匹配才回退全量 —— 聚合型源
+     * (统一/星海)本来就会声明多个平台,过滤不会把它们误杀。
+     */
+    function filterByPlatform(list, song) {
+      let key = "";
+      try { key = lxSourceKeyOf(song); } catch (e) { key = ""; }
+      if (!key) return { list: list, key: "", matched: 0 };
+      const hit = list.filter(function (rec) {
+        return (rec.sources || []).indexOf(key) >= 0;
+      });
+      if (!hit.length) return { list: list, key: key, matched: 0 };
+      return { list: hit, key: key, matched: hit.length };
+    }
+
     // 音源级自动回退:报错 / 空结果都按配置切下一个可用音源,轨迹回传调用方
-    async function withFallback(kind, fn) {
+    //
+    // v1.2.12 起改为「并发轮切 + 命中即返回」:
+    //  - 旧实现是串行 for 循环 —— 20 个源 × 单源最长 15s,只要前面几个源慢/空,
+    //    核心那边先到 candidateTimeoutMs(实测 240 报 `candidate source timeout after 15000ms`)。
+    //  - 现在按 concurrency 起 worker 池:任一源产出有效直链立刻 resolve 返回,
+    //    还在飞的请求不再等待(结果丢弃,不写回缓存 —— 只有 fn 内部自己 cacheUrl)。
+    //  - 日志打「命中源 / 单源耗时 / 第几个 / 累计耗时」,下次再超时能直接看出卡在谁身上。
+    async function withFallback(kind, fn, song) {
       const fbErr = cfgOn("fallbackOnError", true);
       const fbEmpty = cfgOn("fallbackOnEmpty", true);
-      const list = await readySources();
-      if (!list.length) {
+      const ready = await readySources();
+      if (!ready.length) {
         return softEmpty("没有可用的洛雪音源:请在插件配置「音源列表」里添加至少一个 .js URL 或本地文件名(音源加载失败会在插件页与日志显示原因)。");
       }
+      const pf = filterByPlatform(ready, song);
+      const list = pf.list;
+      const conc = Math.min(clamp(cfgNum("concurrency", 6), 1, 12, 6), list.length);
+      const t0 = Date.now();
       const trace = [];
-      for (let i = 0; i < list.length; i++) {
-        const rec = list[i];
-        try {
-          const val = await fn(rec);
-          const usable = kind === "url"
-            ? (isHttpUrl(val) || !!(val && (isHttpUrl(val.url) || isHttpUrl(val.playUrl))))
-            : !!(val && (val.songs ? val.songs.length : Array.isArray(val) ? val.length : 1));
-          if (usable) {
-            return val && val.trace ? val : Object.assign({}, val || {}, { trace: trace, fallbackFrom: trace.length ? trace.join(">") : "" });
-          }
-          if (!fbEmpty) throw new Error("空结果");
-          trace.push(rec.name + "(空结果)");
-          log(kind + " 空结果,回退下一音源: " + rec.name);
-        } catch (e) {
-          const msg = String((e && e.message) || e);
-          if (!fbErr) throw e;
-          trace.push(rec.name + "(" + msg.slice(0, 80) + ")");
-          log(kind + " 失败 " + rec.name + " -> " + msg + ",回退下一音源");
-        }
+      let cursor = 0;
+      let running = 0;
+      let done = false;
+      function usable(val) {
+        return kind === "url"
+          ? (isHttpUrl(val) || !!(val && (isHttpUrl(val.url) || isHttpUrl(val.playUrl))))
+          : !!(val && (val.songs ? val.songs.length : Array.isArray(val) ? val.length : 1));
       }
-      // 插件内全部音源都用尽 = 本插件自身软失败:回这个空结果,核心(core-search-fallback)
-      // 会据此再改用其它已启用源插件试一次(插件内的轮切与核心的跨插件兜底是两层,各管一段)。
-      return softEmpty("全部洛雪音源均无结果(" + trace.length + " 次回退): " + trace.join(" | "), trace);
+      return await new Promise(function (resolve, reject) {
+        function pump() {
+          if (done) return;
+          while (running < conc && cursor < list.length) {
+            const rec = list[cursor];
+            const no = ++cursor;
+            const ts = Date.now();
+            running++;
+            Promise.resolve()
+              .then(function () { return fn(rec); })
+              .then(
+                function (val) {
+                  running--;
+                  if (done) return;
+                  const ms = Date.now() - ts;
+                  if (usable(val)) {
+                    done = true;
+                    log(kind + " 命中 " + rec.name + " " + ms + "ms(第 " + no + "/" + list.length +
+                      " 个,并发 " + conc + ",平台 " + (pf.key || "-") + ",累计 " + (Date.now() - t0) + "ms)");
+                    const out = val && val.trace ? val : Object.assign({}, val || {}, {
+                      trace: trace.concat(rec.name + "(" + ms + "ms)"),
+                      fallbackFrom: trace.length ? trace.join(">") : "",
+                    });
+                    resolve(out);
+                    return;
+                  }
+                  if (!fbEmpty) { done = true; reject(new Error("空结果")); return; }
+                  trace.push(rec.name + "(空结果)");
+                  log(kind + " 空结果,继续下一个音源: " + rec.name + "(" + ms + "ms)");
+                  pump();
+                },
+                function (e) {
+                  running--;
+                  if (done) return;
+                  const msg = String((e && e.message) || e);
+                  if (!fbErr) { done = true; reject(e); return; }
+                  trace.push(rec.name + "(" + msg.slice(0, 80) + ")");
+                  log(kind + " 失败 " + rec.name + " -> " + msg + ",继续下一个音源");
+                  pump();
+                }
+              )
+              .then(function () {
+                // 全部源都试完(没有命中):给出与旧实现同形状的软失败空结果。
+                if (!done && running === 0 && cursor >= list.length) {
+                  done = true;
+                  log(kind + " 全部 " + list.length + " 个音源无结果,累计 " + (Date.now() - t0) + "ms(平台 " + (pf.key || "-") + ")");
+                  resolve(softEmpty("全部洛雪音源均无结果(" + trace.length + " 次回退): " + trace.join(" | "), trace));
+                }
+              })
+              // 收尾兜底:处理器自身抛错(序列化/日志等)也不许让整个 Promise 悬着。
+              .catch(function (e) {
+                if (done) return;
+                done = true;
+                log(kind + " 调度异常: " + String((e && e.message) || e));
+                reject(e);
+              });
+          }
+        }
+        pump();
+      });
     }
 
     // ---------------- 方法(与 go-music-dl 方法面对齐) ----------------
@@ -1145,7 +1235,7 @@ globalThis.__mfPlugin = {
             const url = await resolveStreamUrl(rec, song);
             cacheUrl([songKey(song), songTitleKey(song)], url);
             return { url: url, source: rec.name };
-          });
+          }, song);
           const url = r && (typeof r === "string" ? r : (r.url || r.playUrl || ""));
           if (isHttpUrl(url)) return url;
           const msg = r && r.message ? String(r.message).slice(0, 160) : "无可用直链";

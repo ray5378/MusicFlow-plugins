@@ -1,5 +1,7 @@
-# lx-source (v1.2.11, pure stream resolver)
+# lx-source (v1.2.12, pure stream resolver)
 
+> **v1.2.12**: 取链改「并发轮切 + 命中即返回」。旧实现串行试 20 个源(单源最长 15s),只要前面几个慢/空就必然撞上核心的 `candidate source timeout`;现在按「并发加载音源数」起 worker 池、任一源拿到直链立即返回,并按歌曲平台 key(wy/kg/kw/tx/mg)先过滤音源(不匹配的平台不再白等超时),日志打出「命中源 / 单源耗时 / 第几个 / 累计耗时」。音源加载同样由串行改为并发。
+>
 > **v1.2.11**: 「额外音源(兜底)」默认填入 5 个本地手填源 (qixian / dialen / hyw / molan / qdy)，追加在订阅解析结果之后；与订阅同名的源按名称去重，不会重复加载。
 >
 > **v1.2.10**: 配置项按「订阅 → 兜底 → 本地源/音质 → 加载规模 → 网络 → 回退」重排，「订阅地址」置顶；订阅解析出的**全部**音源自动生效（不再硬编码 10 条），「额外音源(兜底)」默认留空，仅在订阅解析失败或补本地源时填写。
@@ -34,8 +36,10 @@ friends.
 - No LX client, no LX server, no external baseUrl required.
 - Single audited network exit: source scripts reach the network only through
   the host-injected jsenv HTTP bridge (requires backend >= v4.0.74).
-- Source-level auto fallback: when one source errors or returns no URL, the
-  next configured source is tried automatically (trace goes into the log).
+- Source-level auto fallback: sources are raced concurrently (`concurrency`
+  workers), the first source that yields a playable URL wins and the rest are
+  abandoned; per-source errors/empty results are traced into the log together
+  with the winning source and its latency.
 - Verified live (2026-10): kuwo (qdy source) and netease (tongyi/xinghai,
   flac capable) resolve real playable URLs by ID; qq/kugou/migu upstreams
   are currently dead and simply fail over.

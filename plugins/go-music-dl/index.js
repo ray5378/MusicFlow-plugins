@@ -28,7 +28,7 @@ function isRecommendOff(config) {
 globalThis.__mfPlugin = { manifest: {
     id: "go-music-dl",
     name: "go-music-dl 全网聚合",
-    version: "1.7.0",
+    version: "1.7.1",
     type: "source",
     schedules: true,
     description:
@@ -51,6 +51,9 @@ globalThis.__mfPlugin = { manifest: {
       "soda", "fivesing", "jamendo", "joox", "bilibili", "apple",
     ],
     recommendPrefix: "gmdl://recommend/",
+    // 关闭首页推荐判定:核心 GET /v1/recommend 命中该声明时同步返回
+    // { channels: [], disabled: true }(不进入 pending 轮询,不显示「后台准备中」占位)。
+    recommendDisabledWhen: { key: "recommendPlatforms", values: ["__off__"] },
     platformLabels: {
       netease: "网易云", qq: "QQ 音乐", kugou: "酷狗", kuwo: "酷我",
       migu: "咪咕", qianqian: "千千", soda: "汽水", fivesing: "5sing",
@@ -68,7 +71,7 @@ globalThis.__mfPlugin = { manifest: {
     permissions: ["net", "storage", "songs:read", "songs:write", "playlists:read", "playlists:write"],
     author: "ray5378",
     homepage: "https://github.com/ray5378/MusicFlow-plugins",
-    downloadUrl: "https://github.com/ray5378/MusicFlow-plugins/releases/download/go-music-dl-v1.7.0/go-music-dl.tar.gz",
+    downloadUrl: "https://github.com/ray5378/MusicFlow-plugins/releases/download/go-music-dl-v1.7.1/go-music-dl.tar.gz",
     configSchema: [
       { key: "baseUrl", label: "服务地址", group: "backend", type: "url", required: true, help: "填写你在局域网部署的 go-music-dl 网页服务地址(源 / 歌词 / 封面共用)" },
       { key: "username", label: "登录用户名", group: "backend", type: "text", help: "go-music-dl 网页后台登录用户名。留空则不登录,仅拉公开推荐歌单;填写后插件会登录并同步各平台「我的歌单」" },
@@ -1060,9 +1063,10 @@ globalThis.__mfPlugin = { manifest: {
 
       async recommend(config) {
         // 「关闭首页推荐」(首页推荐平台下拉第一项):勾选后本插件完全退出首页
-        // 「平台精选」—— 不发上游请求、不读写快照缓存,直接返回空频道。
+        // 「平台精选」—— 不发上游请求、不读写快照缓存,返回 disabled 信号
+        // (核心据此返回 disabled:true,首页不显示「后台准备中」占位/错误提示)。
         // 未配置 / 空数组保持历史语义(不过滤 = 全平台)。
-        if (isRecommendOff(config)) return { channels: [] };
+        if (isRecommendOff(config)) return { channels: [], disabled: true };
         // ================== 首页「平台精选」数据来源 ==================
         // 统一全平台走上游 go-music-dl /music/recommend(公开精选/榜单渠道)。
         // 说明:上游只有网易云每次返回个性化新歌单(自动刷新);QQ/酷狗/酷我等平台

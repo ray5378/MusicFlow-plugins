@@ -76,6 +76,9 @@ const OFF = "__off__";
     "英文 i18n 含 __off__ 文案");
   // 哨兵值不得与任何真实平台 id 冲突(否则会被当作平台过滤条件命中)
   ok(!(manifest.platforms || []).includes(OFF), "__off__ 不与真实平台 id 冲突");
+  const rule = manifest.recommendDisabledWhen;
+  ok(!!rule && rule.key === "recommendPlatforms" && Array.isArray(rule.values) && rule.values.includes(OFF),
+    "manifest.recommendDisabledWhen 声明关闭首页推荐的配置判定");
 }
 
 // ---------------- 2) 勾选 __off__ → 不发请求、直接空频道 ----------------
@@ -85,6 +88,7 @@ const OFF = "__off__";
   const out = await impl.recommend({ baseUrl: "http://h:1", recommendPlatforms: [OFF] });
   ok(out && Array.isArray(out.channels) && out.channels.length === 0,
     "勾选 __off__ → { channels: [] }");
+  ok(out && out.disabled === true, "勾选 __off__ → disabled: true(核心据此隐藏后台准备中占位)");
   ok(calls.length === 0, "勾选 __off__ → 零网络请求(不再请求 /music/recommend)");
   ok(storageOps.length === 0, "勾选 __off__ → 不读写快照缓存");
 }
@@ -94,6 +98,7 @@ const OFF = "__off__";
   const { impl } = loadPlugin(host);
   const out = await impl.recommend({ baseUrl: "http://h:1", recommendPlatforms: ["netease", OFF] });
   ok(out && out.channels.length === 0, "__off__ 与其它平台同时勾选 → 仍关闭(优先级最高)");
+  ok(out && out.disabled === true, "__off__ 与其它平台同时勾选 → disabled: true");
   ok(calls.length === 0, "__off__ 与其它平台同时勾选 → 零网络请求");
 }
 
@@ -108,6 +113,7 @@ for (const [name, cfg] of [
   const { impl } = loadPlugin(host);
   const out = await impl.recommend(cfg);
   ok(Array.isArray(out.channels), name + " → 返回 channels 数组");
+  ok(out.disabled !== true, name + " → 不返回 disabled 标记");
   ok(calls.length > 0, name + " → 仍走上游抓取(未被误关闭)");
 }
 

@@ -1,0 +1,363 @@
+// ============================================================================
+//  MusicFlow 外置插件：咪咕音乐榜单 (recommender) — 数据源走 go-music-dl
+// ----------------------------------------------------------------------------
+//  通过局域网部署的 go-music-dl 服务拉取咪咕排行榜(toplists/toplist_songs)，
+//  同步到本地库。歌曲匹配/在线补全沿用主项目既有门禁逻辑(与 qq-chart 同语义)。
+//  首页展示走「本地歌单(localPlatformRecommend)」：直接读本地库榜单歌单，
+//  点开即本地播放；未匹配的占位条目由后端 auto-match 经 gmdl 补成可播行。
+//
+//  沙箱契约(QuickJS VM 内运行,拿不到 Node 能力):
+//    - globalThis.__mfPlugin = { manifest, create(host) };
+//    - 网络走 host.http(url, { method, headers, timeout });
+//    - host.config 每次调用前刷新为最新插件配置。
+// ============================================================================
+
+globalThis.__mfPlugin = {
+  manifest: {
+    id: "migu-chart",
+    name: "咪咕音乐榜单",
+    version: "1.0.0",
+    type: "recommender",
+    schedules: true,
+    description:
+      "通过 go-music-dl 拉取咪咕音乐排行榜（热歌榜、飙升榜、新歌榜等）并同步到本地库。支持多选榜单，歌曲按指纹去重，未匹配的条目由后端 auto-match 经 gmdl 补全为可播。首页以「本地歌单」分区展示，无需导入即可播放。",
+    capabilities: ["localPlatformRecommend"],
+    defaultEnabled: false,
+    minAppVersion: "1.7.39",
+    longRunning: { runDailyJob: 180000 },
+    permissions: ["net", "storage", "songs:read", "songs:write", "playlists:write"],
+    recommendCacheTtlSeconds: 120,
+    author: "ray5378",
+    homepage: "https://github.com/ray5378/MusicFlow-plugins",
+    downloadUrl: "https://github.com/ray5378/MusicFlow-plugins/releases/download/migu-chart-v1.0.0/migu-chart.tar.gz",
+    configSchema: [
+      {
+        key: "baseUrl",
+        label: "go-music-dl 服务地址",
+        group: "backend",
+        type: "url",
+        required: true,
+        default: "http://192.168.10.240:18180",
+        help: "go-music-dl 网页服务地址（榜单数据取链共用），如 http://192.168.1.10:18180",
+      },
+      {
+        key: "chartIds",
+        label: "选择榜单（可多选）",
+        type: "multiselect",
+        required: true,
+        options: [
+          { value: "83048887", label: "全网热歌榜" },
+          { value: "83049014", label: "抖音热歌榜" },
+          { value: "83048867", label: "免费热歌榜" },
+          { value: "83049056", label: "收藏人气榜" },
+          { value: "76557745", label: "会员臻爱榜" },
+          { value: "83176390", label: "国风热歌榜" },
+          { value: "27553319", label: "新歌榜" },
+          { value: "27186466", label: "热歌榜" },
+          { value: "27553408", label: "原创榜" },
+          { value: "83049116", label: "飙升榜" },
+          { value: "75959118", label: "音乐风向榜" },
+          { value: "76557036", label: "彩铃分贝榜" },
+          { value: "23189800", label: "港台榜" },
+          { value: "23189399", label: "内地榜" },
+          { value: "83048907", label: "周杰伦热歌榜" },
+          { value: "83048616", label: "K歌榜" },
+          { value: "83048742", label: "抒情榜" },
+          { value: "83048834", label: "伤感榜" },
+        ],
+        default: ["83048887"],
+        help: "选择要同步的咪咕排行榜，可以多选",
+      },
+      {
+        key: "homeCount",
+        label: "首页展示歌单数",
+        group: "recommend",
+        type: "number",
+        default: 6,
+        help: "首页「本地歌单」展示多少个已入库榜单(1~50,默认 6)",
+      },
+      {
+        key: "sortOrder",
+        label: "首页显示顺序",
+        group: "recommend",
+        type: "number",
+        default: 33,
+        help: "数值越小越靠前。榜单类插件按此值在首页「本地歌单」分区排列(1~100)",
+      },
+      {
+        key: "scheduleEnabled",
+        label: "参与每日定时同步",
+        group: "schedule",
+        type: "switch",
+        default: true,
+        help: "关闭后，每天定点那次自动同步会跳过本插件（手动刷新按钮仍然可用）。",
+      },
+      {
+        key: "runOnBoot",
+        label: "容器启动时拉取一次",
+        group: "schedule",
+        type: "switch",
+        default: false,
+        help: "打开后，MusicFlow 每次启动/重启会补拉一次本插件的歌单（适合榜单类插件保持最新）。",
+      },
+    ],
+    documentation:
+      "### 功能介绍\n通过 go-music-dl 拉取咪咕音乐排行榜并同步到本地音乐库，支持多选榜单，歌曲按指纹去重。首页「本地歌单」分区直接展示已入库榜单，无需导入即可播放。\n\n### 配置说明\n- 填写 go-music-dl 服务地址；\n- 选择要同步的榜单，可以多选；\n- 配置首页展示数量与排序。",
+    i18n: {
+      en: {
+        name: "Migu Music Charts",
+        description: "Fetches Migu Music top charts via go-music-dl and syncs them into the local library. Multi-select charts, fingerprint-based dedup, unmatched tracks backfilled by backend auto-match through gmdl. Shown in the \"Local Playlists\" section on the home page.",
+        groups: { backend: "Backend", recommend: "Recommend", schedule: "Scheduling" },
+        fields: {
+          baseUrl: { label: "go-music-dl service URL", help: "URL of the go-music-dl web service (chart data and stream share it), e.g. http://192.168.1.10:18180" },
+          chartIds: {
+            label: "Select charts (multi-select)",
+            help: "Select which Migu Music charts to sync (multi-select)",
+            options: { "83048887": "全网热歌榜", "83049014": "抖音热歌榜", "83048867": "免费热歌榜", "83049056": "收藏人气榜", "76557745": "会员臻爱榜", "83176390": "国风热歌榜", "27553319": "新歌榜", "27186466": "热歌榜", "27553408": "原创榜", "83049116": "飙升榜", "75959118": "音乐风向榜", "76557036": "彩铃分贝榜", "23189800": "港台榜", "23189399": "内地榜", "83048907": "周杰伦热歌榜", "83048616": "K歌榜", "83048742": "抒情榜", "83048834": "伤感榜" },
+          },
+          homeCount: { label: "Home playlists shown", help: "How many imported charts to show in the \"Local Playlists\" section on the home page (1~50, default 6)" },
+          sortOrder: { label: "Home display order", help: "Lower value sorts first. Chart plugins are arranged by this value in the \"Local Playlists\" section (1~100)" },
+          scheduleEnabled: { label: "Participate in daily scheduled sync", help: "When off, the daily auto-sync will skip this plugin (the manual refresh button still works)." },
+          runOnBoot: { label: "Fetch once on container startup", help: "When on, MusicFlow will fetch this plugin playlists once on every start/restart." },
+        },
+        documentation: "### Features\nFetches Migu Music top charts via go-music-dl and syncs them into the local library. Multi-select charts, fingerprint-based dedup, unmatched tracks backfilled by backend auto-match through gmdl. Shown in the \"Local Playlists\" section on the home page.",
+      },
+    },
+  },
+
+  create(host) {
+    var PLATFORM = "migu";
+    var PLATFORM_CN = "咪咕";
+    var PLAYLIST_PREFIX = "pl-migu-chart-";
+    var CHART_NAME = {
+      "83048887": "全网热歌榜",
+      "83049014": "抖音热歌榜",
+      "83048867": "免费热歌榜",
+      "83049056": "收藏人气榜",
+      "76557745": "会员臻爱榜",
+      "83176390": "国风热歌榜",
+      "27553319": "新歌榜",
+      "27186466": "热歌榜",
+      "27553408": "原创榜",
+      "83049116": "飙升榜",
+      "75959118": "音乐风向榜",
+      "76557036": "彩铃分贝榜",
+      "23189800": "港台榜",
+      "23189399": "内地榜",
+      "83048907": "周杰伦热歌榜",
+      "83048616": "K歌榜",
+      "83048742": "抒情榜",
+      "83048834": "伤感榜",
+    };
+
+    function baseOf(config) {
+      return String((config && config.baseUrl) || "http://192.168.10.240:18180").replace(/\/+$/, "");
+    }
+
+    function norm(s) {
+      return String(s || "").toLowerCase().replace(/[^\w\u4e00-\u9fa5]/g, "");
+    }
+
+    function decodeEntities(s) {
+      return String(s == null ? "" : s)
+        .replace(/&#34;/g, '"').replace(/&#39;/g, "'").replace(/&quot;/g, '"')
+        .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+        .replace(/&#(\d+);/g, function (_, d) { try { return String.fromCharCode(parseInt(d, 10)); } catch (e) { return _; } });
+    }
+
+    async function httpText(url, timeout) {
+      var r = await host.http(url, {
+        method: "GET",
+        headers: { "User-Agent": "Mozilla/5.0 (compatible; MusicFlow/1.0)" },
+        timeout: timeout || 30000,
+      });
+      if (!r.ok) throw new Error("HTTP " + (r.status == null ? "?" : r.status) + ": " + url);
+      return String(r.body || "");
+    }
+
+    function attr(tag, name) {
+      var re = new RegExp('\\b' + name + '="([^"]*)"');
+      var m = re.exec(tag);
+      return m ? decodeEntities(m[1]) : "";
+    }
+
+    /** 解析 /music/toplist_songs 页面里的 song-card 为歌曲数组 */
+    function parseSongCards(html) {
+      var out = [];
+      var cardRe = /<li\s+class="song-card"([\s\S]*?)>/g;
+      var m;
+      while ((m = cardRe.exec(html)) !== null) {
+        var block = m[1];
+        var name = attr(block, "data-name");
+        if (!name) continue;
+        out.push({
+          id: attr(block, "data-id"),
+          source: attr(block, "data-source") || PLATFORM,
+          name: name,
+          artist: attr(block, "data-artist"),
+          album: attr(block, "data-album"),
+          duration: (parseInt(attr(block, "data-duration"), 10) || 0) * 1000, // 秒 → 毫秒
+          cover: attr(block, "data-cover"),
+        });
+      }
+      return out;
+    }
+
+    async function matchLocal(title, artist, album, durationMs, cache) {
+      try {
+        if (host.songs && typeof host.songs.match === "function") {
+          var hostHit = await host.songs.match([{ title: title, artist: artist, album: album, duration: durationMs > 0 ? Math.round(durationMs / 1000) : 0 }]);
+          if (Array.isArray(hostHit)) return hostHit[0] || null;
+        }
+      } catch (e) { /* 回退本地匹配 */ }
+      var key = String(title || "") + "|" + String(artist || "") + "|" + String(album || "");
+      if (cache.has(key)) return cache.get(key);
+      var tNorm = norm(title);
+      if (!tNorm) { cache.set(key, null); return null; }
+      var aNorm = norm(artist);
+      var hits = [];
+      try { hits = (await host.songs.search([title, artist].filter(Boolean).join(" "), { limit: 50 })) || []; } catch (e) { hits = []; }
+      if (!hits.length) { try { hits = (await host.songs.search(title, { limit: 200 })) || []; } catch (e) { hits = []; } }
+      if (!hits.length) { cache.set(key, null); return null; }
+      var best = null, bestScore = -1;
+      for (var i = 0; i < hits.length; i++) {
+        var h = hits[i], hT = norm(h.title), hA = norm(h.artist), sc = 0;
+        if (hT !== tNorm) continue;
+        if (aNorm) {
+          if (!(hA && (hA.indexOf(aNorm) >= 0 || aNorm.indexOf(hA) >= 0))) continue;
+          sc = 140;
+        } else {
+          sc = 100;
+        }
+        if (durationMs > 0) {
+          var rawDur = Number(h.duration) || 0;
+          var hDurMs = rawDur > 0 && rawDur < 1000 ? rawDur * 1000 : rawDur;
+          if (hDurMs > 0 && Math.abs(hDurMs - durationMs) <= 5000) sc += 10;
+        }
+        if (album && h.album && norm(album) === norm(h.album)) sc += 5;
+        if (sc > bestScore) { bestScore = sc; best = h; }
+      }
+      var pass = best && ((aNorm && bestScore >= 140) || (!aNorm && bestScore >= 100));
+      var id = pass ? best.id : null;
+      cache.set(key, id);
+      return id;
+    }
+
+    async function completeOnline(title, artist, album, durationMs) {
+      try {
+        var res = await host.sources.complete({
+          artist: artist, title: title,
+          album: album || "",
+          duration: durationMs > 0 ? Math.round(durationMs / 1000) : 0,
+          sourceId: "go-music-dl",
+        });
+        return res && res.songId ? res.songId : null;
+      } catch (e) { return null; }
+    }
+
+    /** 抓单个榜单 → 处理成 entries；榜单内按 fingerprint 去重。
+     *  跨榜单不去重：后端按 songId 复用保证「同一首歌只入库一次、可属多个歌单」，
+     *  插件若跨榜单去重会导致飙升榜/新歌榜等因与热歌榜重合而缺歌。 */
+    async function fetchAndProcess(chartId, cache) {
+      var chartName = CHART_NAME[chartId] || ("榜单 " + chartId);
+      var qs = new URLSearchParams({ source: PLATFORM, toplist_id: chartId });
+      var html = await httpText(baseOf(host.config) + "/music/toplist_songs?" + qs.toString(), 40000);
+      var songsArr = parseSongCards(html);
+      if (!songsArr.length) throw new Error("gmdl " + PLATFORM_CN + chartName + " 榜单无歌曲(可能不支持或接口变更)");
+      var entries = [], matched = 0, online = 0, external = 0, dedup = 0;
+      var fpSeen = new Set(); // 仅本榜单内去重（榜单自身若有重复条目）
+      for (var i = 0; i < songsArr.length; i++) {
+        var s = songsArr[i];
+        var title = String(s.name || "").trim();
+        if (!title) continue;
+        var artist = String(s.artist || "").trim();
+        var album = String(s.album || "").trim();
+        var duration = s.duration || 0;
+        var fp = norm(title) + "|" + norm(artist) + "|" + norm(album);
+        if (fpSeen.has(fp)) { dedup++; continue; }
+        fpSeen.add(fp);
+        var localId = null;
+        try { localId = await matchLocal(title, artist, album, duration, cache); } catch (e) { localId = null; }
+        if (localId) { entries.push({ songId: localId }); matched++; continue; }
+        var completedId = null;
+        try { completedId = await completeOnline(title, artist, album, duration); } catch (e) { completedId = null; }
+        if (completedId) { entries.push({ songId: completedId }); online++; continue; }
+        entries.push({
+          externalSongId: PLATFORM + ":" + s.id,
+          externalTitle: title, externalArtist: artist, externalAlbum: album, externalDuration: duration,
+        });
+        external++;
+      }
+      return { chartName: chartName, entries: entries, matched: matched, online: online, external: external, dedup: dedup };
+    }
+
+    function parseChartIds(config) {
+      var raw = config && config.chartIds;
+      if (!raw) return ["83048887"];
+      if (Array.isArray(raw)) return raw.filter(Boolean).map(String);
+      if (typeof raw === "string") return raw.split(",").map(function (s) { return s.trim(); }).filter(Boolean);
+      return ["83048887"];
+    }
+
+    return {
+      async recommendLocal(config) {
+        var chartIds = parseChartIds(config);
+        var homeCount = Number(config && config.homeCount) || 6;
+        var sortOrder = Number(config && config.sortOrder) || 33;
+        var playlists = [];
+        for (var i = 0; i < chartIds.length && playlists.length < homeCount; i++) {
+          var cid = chartIds[i];
+          try {
+            var getOne = host.playlists.getMeta || host.playlists.get;
+            var p = await getOne(PLAYLIST_PREFIX + cid);
+            if (!p) continue;
+            playlists.push({
+              id: p.id,
+              name: p.name || (PLATFORM_CN + "音乐·" + (CHART_NAME[cid] || cid)),
+              coverArt: p.cover_art ? ("pl-" + p.id) : "",
+              songCount: p.song_count || 0,
+            });
+          } catch (e) { /* 单榜读取失败跳过 */ }
+        }
+        host.log(PLATFORM_CN + "音乐榜单本地分区展示: " + playlists.length + " 个已入库榜单");
+        return { channels: [{ source: PLATFORM, name: PLATFORM_CN + "音乐榜单", count: playlists.length, sortOrder: sortOrder, subtag: "每日更新", playlists: playlists }] };
+      },
+
+      runDailyJob: async function () {
+        var config = host.config || {};
+        var chartIds = parseChartIds(config);
+        if (!baseOf(config)) { host.log(PLATFORM_CN + "音乐榜单跳过：未配置 go-music-dl 服务地址"); return "跳过：缺少 baseUrl"; }
+        var cache = new Map();
+        var totalEntries = 0, totalMatched = 0, totalOnline = 0, totalExternal = 0, totalDedup = 0;
+        var successCount = 0;
+        for (var i = 0; i < chartIds.length; i++) {
+          var cid = chartIds[i];
+          var cname = CHART_NAME[cid] || ("榜单 " + cid);
+          try {
+            var result = await fetchAndProcess(cid, cache);
+            host.log(PLATFORM_CN + "音乐 " + result.chartName + " 同步获取 " + result.entries.length + " 首(本地匹配 " + result.matched + ", 在线补全 " + result.online + ", 待补全 " + result.external + ", 去重 " + result.dedup + ")");
+            await host.playlists.upsert(PLAYLIST_PREFIX + cid, {
+              name: PLATFORM_CN + "音乐·" + result.chartName,
+              description: PLATFORM_CN + "音乐排行榜 - " + result.chartName + "，每日自动同步（gmdl）",
+              entries: result.entries,
+              matchProvider: "go-music-dl",
+              sourcePlatform: PLATFORM,
+              sourceUrl: "gmdl://chart/" + PLATFORM + "/" + cid,
+            });
+            totalEntries += result.entries.length;
+            totalMatched += result.matched;
+            totalOnline += result.online;
+            totalExternal += result.external;
+            totalDedup += result.dedup;
+            successCount++;
+          } catch (e) {
+            host.log(PLATFORM_CN + "音乐" + (CHART_NAME[cid] || cid) + "同步失败: " + (e.message || e));
+          }
+        }
+        var summary = PLATFORM_CN + "音乐榜单同步完成: " + successCount + "/" + chartIds.length + " 个榜单, 共 " + totalEntries + " 首, 本地匹配 " + totalMatched + ", 在线补全 " + totalOnline + ", 待补全 " + totalExternal + ", 去重 " + totalDedup;
+        host.log(summary);
+        return summary;
+      },
+    };
+  },
+};

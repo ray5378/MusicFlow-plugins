@@ -1,0 +1,293 @@
+{
+  "id": "soda-chart",
+  "name": "汽水音乐榜单",
+  "version": "1.0.0",
+  "type": "recommender",
+  "description": "通过 go-music-dl 拉取汽水音乐排行榜（热歌榜、飙升榜、新歌榜等）并同步到本地库。支持多选榜单，歌曲按指纹去重，未匹配的条目由后端 auto-match 经 gmdl 补全为可播。首页以「本地歌单」分区展示，无需导入即可播放。",
+  "capabilities": [
+    "localPlatformRecommend"
+  ],
+  "defaultEnabled": false,
+  "minAppVersion": "1.7.39",
+  "longRunning": {
+    "runDailyJob": 180000
+  },
+  "permissions": [
+    "net",
+    "storage",
+    "songs:read",
+    "songs:write",
+    "playlists:write"
+  ],
+  "recommendCacheTtlSeconds": 120,
+  "author": "ray5378",
+  "homepage": "https://github.com/ray5378/MusicFlow-plugins",
+  "downloadUrl": "https://github.com/ray5378/MusicFlow-plugins/releases/download/soda-chart-v1.0.0/soda-chart.tar.gz",
+  "configSchema": [
+    {
+      "key": "baseUrl",
+      "label": "go-music-dl 服务地址",
+      "group": "backend",
+      "type": "url",
+      "required": true,
+      "default": "http://192.168.10.240:18180",
+      "help": "go-music-dl 网页服务地址（榜单数据取链共用），如 http://192.168.1.10:18180"
+    },
+    {
+      "key": "chartIds",
+      "label": "选择榜单（可多选）",
+      "type": "multiselect",
+      "required": true,
+      "options": [
+        {
+          "value": "7036274230471712007",
+          "label": "热歌榜"
+        },
+        {
+          "value": "7060812597884869927",
+          "label": "新歌榜"
+        },
+        {
+          "value": "7061475546400005410",
+          "label": "欧美榜"
+        },
+        {
+          "value": "7415959718721494311",
+          "label": "音乐人歌曲榜"
+        },
+        {
+          "value": "7031084003571091493",
+          "label": "轻柔纯音｜让温柔入侵你睡眠网络"
+        },
+        {
+          "value": "7031089147701266445",
+          "label": "Call me in the rain｜与雨有关的摇滚乐"
+        },
+        {
+          "value": "7031089117812344840",
+          "label": "不插电Acoustic | 褪去华饰,拥抱本真！"
+        },
+        {
+          "value": "7031087107562145800",
+          "label": "「健身运动电音」声音空间请保持自律"
+        },
+        {
+          "value": "7096700219496368135",
+          "label": "日本乐队| 劲酷の霓虹全女子摇滚乐"
+        },
+        {
+          "value": "7031088090098354189",
+          "label": "别做废柴了 一起学习吧"
+        },
+        {
+          "value": "7031088090098731021",
+          "label": "治愈系 ｜ “见一面吧 在这个秋天 ”"
+        },
+        {
+          "value": "7031074411756374052",
+          "label": "欧美流行｜你叫不上名但一定听过的歌"
+        },
+        {
+          "value": "7031085158875154440",
+          "label": "化妆 Vlog ：还原美貌时刻的BGM"
+        },
+        {
+          "value": "7031083068073199629",
+          "label": "那些温柔了时光的日语歌单~"
+        },
+        {
+          "value": "7031087145604171783",
+          "label": "摇滚城市图鉴｜成都乐队不完全收听指南vol2"
+        },
+        {
+          "value": "7031088062089201695",
+          "label": "「轻柔音乐自习室」沉浸在惬意学习时光里"
+        },
+        {
+          "value": "7031086059618879502",
+          "label": "《将夜》电视剧插曲/纯音乐合集"
+        },
+        {
+          "value": "7031087107561572360",
+          "label": "国产说唱精选｜你一定能够成为想要成为的人"
+        },
+        {
+          "value": "7031097431232350222",
+          "label": "伤感R&B｜热情总会变冷淡且释然"
+        },
+        {
+          "value": "7031096374515812389",
+          "label": "「烦恼粉碎机」带上耳机告别不开心"
+        },
+        {
+          "value": "7031095503208548359",
+          "label": "中国摇滚乐｜永远年轻 永远热泪盈眶"
+        },
+        {
+          "value": "7031097410634303502",
+          "label": "寂寞民谣｜听着听着就哭了"
+        },
+        {
+          "value": "7031097431232710670",
+          "label": "「心碎晚安」你短暂出现  我一直怀念"
+        },
+        {
+          "value": "7031096410419447838",
+          "label": "汽水编辑 | 国风电音精选"
+        },
+        {
+          "value": "7031088062089381919",
+          "label": "祝我们在生命中的夏日永远年轻ε٩(๑> ₃ <)۶з！"
+        },
+        {
+          "value": "7031092509796108325",
+          "label": "我猜到了开头，却猜错了结尾"
+        },
+        {
+          "value": "7031083004064319525",
+          "label": "欧美说唱Trap系列 |  【旋律陷阱】"
+        },
+        {
+          "value": "7031097431232694286",
+          "label": "【电音】：想要游戏打的好，电音神曲少不了"
+        },
+        {
+          "value": "7031097461183875079",
+          "label": "沉浸式声音美学｜Sigur Rós 冰岛后摇"
+        },
+        {
+          "value": "7031092542315186189",
+          "label": "汽水编辑 | 迪士尼经典OST"
+        },
+        {
+          "value": "7031085158876366856",
+          "label": "【德语】小众情调，不可错过"
+        },
+        {
+          "value": "7031100241770006535",
+          "label": "汽水编辑 | 欧美EDM电音精选"
+        },
+        {
+          "value": "7031095542973401096",
+          "label": "「清爽电音」沁凉律动 轻盈一夏"
+        },
+        {
+          "value": "7031088090097682445",
+          "label": "欧美动感 | 邀你前往Party tonight"
+        }
+      ],
+      "default": [
+        "7036274230471712007",
+        "7060812597884869927"
+      ],
+      "help": "选择要同步的汽水排行榜，可以多选"
+    },
+    {
+      "key": "homeCount",
+      "label": "首页展示歌单数",
+      "group": "recommend",
+      "type": "number",
+      "default": 6,
+      "help": "首页「本地歌单」展示多少个已入库榜单(1~50,默认 6)"
+    },
+    {
+      "key": "sortOrder",
+      "label": "首页显示顺序",
+      "group": "recommend",
+      "type": "number",
+      "default": 34,
+      "help": "数值越小越靠前。榜单类插件按此值在首页「本地歌单」分区排列(1~100)"
+    },
+    {
+      "key": "scheduleEnabled",
+      "label": "参与每日定时同步",
+      "group": "schedule",
+      "type": "switch",
+      "default": true,
+      "help": "关闭后，每天定点那次自动同步会跳过本插件（手动刷新按钮仍然可用）。"
+    },
+    {
+      "key": "runOnBoot",
+      "label": "容器启动时拉取一次",
+      "group": "schedule",
+      "type": "switch",
+      "default": false,
+      "help": "打开后，MusicFlow 每次启动/重启会补拉一次本插件的歌单（适合榜单类插件保持最新）。"
+    }
+  ],
+  "documentation": "### 功能介绍\n通过 go-music-dl 拉取汽水音乐排行榜并同步到本地音乐库，支持多选榜单，歌曲按指纹去重。首页「本地歌单」分区直接展示已入库榜单，无需导入即可播放。\n\n### 配置说明\n- 填写 go-music-dl 服务地址；\n- 选择要同步的榜单，可以多选；\n- 配置首页展示数量与排序。",
+  "i18n": {
+    "en": {
+      "name": "Soda Music Charts",
+      "description": "Fetches Soda Music top charts via go-music-dl and syncs them into the local library. Multi-select charts, fingerprint-based dedup, unmatched tracks backfilled by backend auto-match through gmdl. Shown in the \"Local Playlists\" section on the home page.",
+      "groups": {
+        "backend": "Backend",
+        "recommend": "Recommend",
+        "schedule": "Scheduling"
+      },
+      "fields": {
+        "baseUrl": {
+          "label": "go-music-dl service URL",
+          "help": "URL of the go-music-dl web service (chart data and stream share it), e.g. http://192.168.1.10:18180"
+        },
+        "chartIds": {
+          "label": "Select charts (multi-select)",
+          "help": "Select which Soda Music charts to sync (multi-select)",
+          "options": {
+            "7036274230471712007": "热歌榜",
+            "7060812597884869927": "新歌榜",
+            "7061475546400005410": "欧美榜",
+            "7415959718721494311": "音乐人歌曲榜",
+            "7031084003571091493": "轻柔纯音｜让温柔入侵你睡眠网络",
+            "7031089147701266445": "Call me in the rain｜与雨有关的摇滚乐",
+            "7031089117812344840": "不插电Acoustic | 褪去华饰,拥抱本真！",
+            "7031087107562145800": "「健身运动电音」声音空间请保持自律",
+            "7096700219496368135": "日本乐队| 劲酷の霓虹全女子摇滚乐",
+            "7031088090098354189": "别做废柴了 一起学习吧",
+            "7031088090098731021": "治愈系 ｜ “见一面吧 在这个秋天 ”",
+            "7031074411756374052": "欧美流行｜你叫不上名但一定听过的歌",
+            "7031085158875154440": "化妆 Vlog ：还原美貌时刻的BGM",
+            "7031083068073199629": "那些温柔了时光的日语歌单~",
+            "7031087145604171783": "摇滚城市图鉴｜成都乐队不完全收听指南vol2",
+            "7031088062089201695": "「轻柔音乐自习室」沉浸在惬意学习时光里",
+            "7031086059618879502": "《将夜》电视剧插曲/纯音乐合集",
+            "7031087107561572360": "国产说唱精选｜你一定能够成为想要成为的人",
+            "7031097431232350222": "伤感R&B｜热情总会变冷淡且释然",
+            "7031096374515812389": "「烦恼粉碎机」带上耳机告别不开心",
+            "7031095503208548359": "中国摇滚乐｜永远年轻 永远热泪盈眶",
+            "7031097410634303502": "寂寞民谣｜听着听着就哭了",
+            "7031097431232710670": "「心碎晚安」你短暂出现  我一直怀念",
+            "7031096410419447838": "汽水编辑 | 国风电音精选",
+            "7031088062089381919": "祝我们在生命中的夏日永远年轻ε٩(๑> ₃ <)۶з！",
+            "7031092509796108325": "我猜到了开头，却猜错了结尾",
+            "7031083004064319525": "欧美说唱Trap系列 |  【旋律陷阱】",
+            "7031097431232694286": "【电音】：想要游戏打的好，电音神曲少不了",
+            "7031097461183875079": "沉浸式声音美学｜Sigur Rós 冰岛后摇",
+            "7031092542315186189": "汽水编辑 | 迪士尼经典OST",
+            "7031085158876366856": "【德语】小众情调，不可错过",
+            "7031100241770006535": "汽水编辑 | 欧美EDM电音精选",
+            "7031095542973401096": "「清爽电音」沁凉律动 轻盈一夏",
+            "7031088090097682445": "欧美动感 | 邀你前往Party tonight"
+          }
+        },
+        "homeCount": {
+          "label": "Home playlists shown",
+          "help": "How many imported charts to show in the \"Local Playlists\" section on the home page (1~50, default 6)"
+        },
+        "sortOrder": {
+          "label": "Home display order",
+          "help": "Lower value sorts first. Chart plugins are arranged by this value in the \"Local Playlists\" section (1~100)"
+        },
+        "scheduleEnabled": {
+          "label": "Participate in daily scheduled sync",
+          "help": "When off, the daily auto-sync will skip this plugin (the manual refresh button still works)."
+        },
+        "runOnBoot": {
+          "label": "Fetch once on container startup",
+          "help": "When on, MusicFlow will fetch this plugin playlists once on every start/restart."
+        }
+      },
+      "documentation": "### Features\nFetches Soda Music top charts via go-music-dl and syncs them into the local library. Multi-select charts, fingerprint-based dedup, unmatched tracks backfilled by backend auto-match through gmdl. Shown in the \"Local Playlists\" section on the home page."
+    }
+  }
+}

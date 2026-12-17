@@ -1,9 +1,9 @@
 {
   "id": "netease-chart",
   "name": "网易云榜单",
-  "version": "1.7.1",
+  "version": "1.8.0",
   "type": "recommender",
-  "description": "抓取网易云音乐排行榜（热歌榜、飙升榜、新歌榜、原创榜）并同步到本地库。支持多选榜单，未匹配的歌曲通过在线源补全或外部占位由后端auto-match补全。首页以「本地歌单」分区直接展示已入库榜单，无需导入即可播放。",
+  "description": "通过 go-music-dl 拉取网易云音乐排行榜（热歌榜、飙升榜、新歌榜等）并同步到本地库。支持多选榜单，歌曲按指纹去重，未匹配的条目由后端 auto-match 经 gmdl 补全为可播。首页以「本地歌单」分区展示，无需导入即可播放。",
   "capabilities": [
     "localPlatformRecommend"
   ],
@@ -22,18 +22,23 @@
   "recommendCacheTtlSeconds": 120,
   "author": "ray5378",
   "homepage": "https://github.com/ray5378/MusicFlow-plugins",
-  "downloadUrl": "https://github.com/ray5378/MusicFlow-plugins/releases/download/netease-chart-v1.7.1/netease-chart.tar.gz",
+  "downloadUrl": "https://github.com/ray5378/MusicFlow-plugins/releases/download/netease-chart-v1.8.0/netease-chart.tar.gz",
   "configSchema": [
+    {
+      "key": "baseUrl",
+      "label": "go-music-dl 服务地址",
+      "group": "backend",
+      "type": "url",
+      "required": true,
+      "default": "http://192.168.10.240:18180",
+      "help": "go-music-dl 网页服务地址（榜单数据取链共用），如 http://192.168.1.10:18180"
+    },
     {
       "key": "chartIds",
       "label": "选择榜单（可多选）",
       "type": "multiselect",
       "required": true,
       "options": [
-        {
-          "value": "3778678",
-          "label": "热歌榜"
-        },
         {
           "value": "19723756",
           "label": "飙升榜"
@@ -45,12 +50,264 @@
         {
           "value": "2884035",
           "label": "原创榜"
+        },
+        {
+          "value": "3778678",
+          "label": "热歌榜"
+        },
+        {
+          "value": "71384707",
+          "label": "网易云古典榜"
+        },
+        {
+          "value": "1978921795",
+          "label": "网易云电音榜"
+        },
+        {
+          "value": "991319590",
+          "label": "网易云中文说唱榜"
+        },
+        {
+          "value": "18663724097",
+          "label": "原创潜力榜"
+        },
+        {
+          "value": "18512097939",
+          "label": "荣耀音乐热歌榜"
+        },
+        {
+          "value": "18478568150",
+          "label": "小天才热歌榜"
+        },
+        {
+          "value": "18176153161",
+          "label": "实时分享榜"
+        },
+        {
+          "value": "14028249541",
+          "label": "网易云全球说唱榜"
+        },
+        {
+          "value": "13372522766",
+          "label": "潮流风向榜"
+        },
+        {
+          "value": "12911403728",
+          "label": "音乐合伙人推荐榜"
+        },
+        {
+          "value": "12911589513",
+          "label": "音乐合伙人热歌榜"
+        },
+        {
+          "value": "12911619970",
+          "label": "音乐合伙人留名榜"
+        },
+        {
+          "value": "12911379734",
+          "label": "音乐合伙人高分新歌榜"
+        },
+        {
+          "value": "12768855486",
+          "label": "音乐合伙人高分榜"
+        },
+        {
+          "value": "5453912201",
+          "label": "黑胶VIP爱听榜"
+        },
+        {
+          "value": "71385702",
+          "label": "网易云ACG榜"
+        },
+        {
+          "value": "745956260",
+          "label": "网易云韩语榜"
+        },
+        {
+          "value": "180106",
+          "label": "UK排行榜周榜"
+        },
+        {
+          "value": "60198",
+          "label": "美国Billboard榜"
+        },
+        {
+          "value": "3812895",
+          "label": "Beatport全球电子舞曲榜"
+        },
+        {
+          "value": "21845217",
+          "label": "KTV唛榜"
+        },
+        {
+          "value": "60131",
+          "label": "日本Oricon榜"
+        },
+        {
+          "value": "2809513713",
+          "label": "网易云欧美热歌榜"
+        },
+        {
+          "value": "2809577409",
+          "label": "网易云欧美新歌榜"
+        },
+        {
+          "value": "27135204",
+          "label": "法国"
+        },
+        {
+          "value": "3001835560",
+          "label": "网易云ACG动画榜"
+        },
+        {
+          "value": "3001795926",
+          "label": "网易云ACG游戏榜"
+        },
+        {
+          "value": "3001890046",
+          "label": "网易云ACG VOCALOID榜"
+        },
+        {
+          "value": "5059644681",
+          "label": "网易云日语榜"
+        },
+        {
+          "value": "5059633707",
+          "label": "网易云摇滚榜"
+        },
+        {
+          "value": "5059642708",
+          "label": "网易云国风榜"
+        },
+        {
+          "value": "5338990334",
+          "label": "潜力爆款榜"
+        },
+        {
+          "value": "5059661515",
+          "label": "网易云民谣榜"
+        },
+        {
+          "value": "6688069460",
+          "label": "听歌识曲榜"
+        },
+        {
+          "value": "6723173524",
+          "label": "网络热歌榜"
+        },
+        {
+          "value": "6732051320",
+          "label": "俄语榜"
+        },
+        {
+          "value": "6732014811",
+          "label": "越南语榜"
+        },
+        {
+          "value": "6886768100",
+          "label": "中文慢摇DJ榜"
+        },
+        {
+          "value": "6939992364",
+          "label": "俄罗斯top"
+        },
+        {
+          "value": "7095271308",
+          "label": "泰语榜"
+        },
+        {
+          "value": "7356827205",
+          "label": "BEAT排行榜"
+        },
+        {
+          "value": "7325478166",
+          "label": "星云榜VOL.31"
+        },
+        {
+          "value": "7603212484",
+          "label": "LOOK直播歌曲榜"
+        },
+        {
+          "value": "7775163417",
+          "label": "赏音榜"
+        },
+        {
+          "value": "7785123708",
+          "label": "黑胶VIP新歌榜"
+        },
+        {
+          "value": "7785066739",
+          "label": "黑胶VIP热歌榜"
+        },
+        {
+          "value": "7785091694",
+          "label": "黑胶VIP爱搜榜"
+        },
+        {
+          "value": "8246775932",
+          "label": "实时热度榜"
+        },
+        {
+          "value": "8537588450",
+          "label": "喜力®星电音派对潮音榜"
+        },
+        {
+          "value": "8661209031",
+          "label": "乐夏榜"
+        },
+        {
+          "value": "8703179781",
+          "label": "特斯拉车友爱听榜"
+        },
+        {
+          "value": "8703052295",
+          "label": "理想车友爱听榜"
+        },
+        {
+          "value": "8702582160",
+          "label": "比亚迪车友爱听榜"
+        },
+        {
+          "value": "8703220480",
+          "label": "蔚来车友爱听榜"
+        },
+        {
+          "value": "8702982391",
+          "label": "极氪车友爱听榜"
+        },
+        {
+          "value": "8532443277",
+          "label": "蛋仔派对听歌榜"
+        },
+        {
+          "value": "9651277674",
+          "label": "AI歌曲榜"
+        },
+        {
+          "value": "10131772880",
+          "label": "昊铂车友爱听榜"
+        },
+        {
+          "value": "10162841534",
+          "label": "埃安车友爱听榜"
+        },
+        {
+          "value": "12225155968",
+          "label": "欧美R&B榜"
+        },
+        {
+          "value": "12344472377",
+          "label": "黑胶VIP限免榜"
+        },
+        {
+          "value": "12717025277",
+          "label": "吉利车友爱听榜"
         }
       ],
       "default": [
         "3778678"
       ],
-      "help": "选择要同步的网易云音乐榜单，可以多选"
+      "help": "选择要同步的网易云排行榜，可以多选"
     },
     {
       "key": "homeCount",
@@ -66,7 +323,7 @@
       "group": "recommend",
       "type": "number",
       "default": 32,
-      "help": "数值越小越靠前。QQ音乐榜单/酷狗榜单/网易云榜单按此值在首页「本地歌单」分区排列(1~100,默认 32)"
+      "help": "数值越小越靠前。榜单类插件按此值在首页「本地歌单」分区排列(1~100)"
     },
     {
       "key": "scheduleEnabled",
@@ -74,7 +331,7 @@
       "group": "schedule",
       "type": "switch",
       "default": true,
-      "help": "关闭后,每天定点那次自动同步会跳过本插件(手动刷新按钮仍然可用)。"
+      "help": "关闭后，每天定点那次自动同步会跳过本插件（手动刷新按钮仍然可用）。"
     },
     {
       "key": "runOnBoot",
@@ -82,28 +339,94 @@
       "group": "schedule",
       "type": "switch",
       "default": false,
-      "help": "打开后,MusicFlow 每次启动/重启会补拉一次本插件的歌单(适合榜单类插件保持最新)。"
+      "help": "打开后，MusicFlow 每次启动/重启会补拉一次本插件的歌单（适合榜单类插件保持最新）。"
     }
   ],
-  "documentation": "### 功能介绍\n自动抓取网易云音乐排行榜并同步到本地音乐库，支持多选榜单，在首页「本地歌单」分区展示（直连本地库播放，无需导入）。\n\n### 配置说明\n- 选择要同步的榜单，可以多选；\n- 配置首页「本地歌单」展示的榜单数量；\n- 首页按所选榜单独立展示分区。",
-  "schedules": true,
+  "documentation": "### 功能介绍\n通过 go-music-dl 拉取网易云音乐排行榜并同步到本地音乐库，支持多选榜单，歌曲按指纹去重。首页「本地歌单」分区直接展示已入库榜单，无需导入即可播放。\n\n### 配置说明\n- 填写 go-music-dl 服务地址；\n- 选择要同步的榜单，可以多选；\n- 配置首页展示数量与排序。",
   "i18n": {
     "en": {
-      "name": "Netease Charts",
-      "description": "Fetches Netease Cloud Music rankings (Hot, Trending, New Songs, Original) and syncs them into the local library. Multiple charts can be selected; unmatched songs are backfilled via online sources, external placeholders, or the backend auto-match. Charts are shown directly in the \"Local Playlists\" section on the home page, ready to play without import.",
+      "name": "NetEase Cloud Charts",
+      "description": "Fetches NetEase Cloud Music top charts via go-music-dl and syncs them into the local library. Multi-select charts, fingerprint-based dedup, unmatched tracks backfilled by backend auto-match through gmdl. Shown in the \"Local Playlists\" section on the home page.",
       "groups": {
+        "backend": "Backend",
         "recommend": "Recommend",
         "schedule": "Scheduling"
       },
       "fields": {
+        "baseUrl": {
+          "label": "go-music-dl service URL",
+          "help": "URL of the go-music-dl web service (chart data and stream share it), e.g. http://192.168.1.10:18180"
+        },
         "chartIds": {
           "label": "Select charts (multi-select)",
-          "help": "Select which Netease Cloud Music charts to sync (multi-select)",
+          "help": "Select which 网易云 charts to sync (multi-select)",
           "options": {
-            "2884035": "Original Chart",
-            "3778678": "Hot Chart",
-            "3779629": "New Songs Chart",
-            "19723756": "Trending Chart"
+            "19723756": "飙升榜",
+            "3779629": "新歌榜",
+            "2884035": "原创榜",
+            "3778678": "热歌榜",
+            "71384707": "网易云古典榜",
+            "1978921795": "网易云电音榜",
+            "991319590": "网易云中文说唱榜",
+            "18663724097": "原创潜力榜",
+            "18512097939": "荣耀音乐热歌榜",
+            "18478568150": "小天才热歌榜",
+            "18176153161": "实时分享榜",
+            "14028249541": "网易云全球说唱榜",
+            "13372522766": "潮流风向榜",
+            "12911403728": "音乐合伙人推荐榜",
+            "12911589513": "音乐合伙人热歌榜",
+            "12911619970": "音乐合伙人留名榜",
+            "12911379734": "音乐合伙人高分新歌榜",
+            "12768855486": "音乐合伙人高分榜",
+            "5453912201": "黑胶VIP爱听榜",
+            "71385702": "网易云ACG榜",
+            "745956260": "网易云韩语榜",
+            "180106": "UK排行榜周榜",
+            "60198": "美国Billboard榜",
+            "3812895": "Beatport全球电子舞曲榜",
+            "21845217": "KTV唛榜",
+            "60131": "日本Oricon榜",
+            "2809513713": "网易云欧美热歌榜",
+            "2809577409": "网易云欧美新歌榜",
+            "27135204": "法国",
+            "3001835560": "网易云ACG动画榜",
+            "3001795926": "网易云ACG游戏榜",
+            "3001890046": "网易云ACG VOCALOID榜",
+            "5059644681": "网易云日语榜",
+            "5059633707": "网易云摇滚榜",
+            "5059642708": "网易云国风榜",
+            "5338990334": "潜力爆款榜",
+            "5059661515": "网易云民谣榜",
+            "6688069460": "听歌识曲榜",
+            "6723173524": "网络热歌榜",
+            "6732051320": "俄语榜",
+            "6732014811": "越南语榜",
+            "6886768100": "中文慢摇DJ榜",
+            "6939992364": "俄罗斯top",
+            "7095271308": "泰语榜",
+            "7356827205": "BEAT排行榜",
+            "7325478166": "星云榜VOL.31",
+            "7603212484": "LOOK直播歌曲榜",
+            "7775163417": "赏音榜",
+            "7785123708": "黑胶VIP新歌榜",
+            "7785066739": "黑胶VIP热歌榜",
+            "7785091694": "黑胶VIP爱搜榜",
+            "8246775932": "实时热度榜",
+            "8537588450": "喜力®星电音派对潮音榜",
+            "8661209031": "乐夏榜",
+            "8703179781": "特斯拉车友爱听榜",
+            "8703052295": "理想车友爱听榜",
+            "8702582160": "比亚迪车友爱听榜",
+            "8703220480": "蔚来车友爱听榜",
+            "8702982391": "极氪车友爱听榜",
+            "8532443277": "蛋仔派对听歌榜",
+            "9651277674": "AI歌曲榜",
+            "10131772880": "昊铂车友爱听榜",
+            "10162841534": "埃安车友爱听榜",
+            "12225155968": "欧美R&B榜",
+            "12344472377": "黑胶VIP限免榜",
+            "12717025277": "吉利车友爱听榜"
           }
         },
         "homeCount": {
@@ -112,7 +435,7 @@
         },
         "sortOrder": {
           "label": "Home display order",
-          "help": "Lower value sorts first. QQ Music / Kugou / Netease charts are arranged by this value in the \"Local Playlists\" section on the home page (1~100, default 32)"
+          "help": "Lower value sorts first. Chart plugins are arranged by this value in the \"Local Playlists\" section (1~100)"
         },
         "scheduleEnabled": {
           "label": "Participate in daily scheduled sync",
@@ -120,14 +443,10 @@
         },
         "runOnBoot": {
           "label": "Fetch once on container startup",
-          "help": "When on, MusicFlow will fetch this plugin playlists once on every start/restart (keeps chart-type plugins up to date)."
-        },
-        "batchParallel": {
-          "label": "Allow parallel execution",
-          "help": "Off (default): this plugin's scheduled/batch jobs always run serially in the global queue; On: allowed to run in parallel with other plugins that enable this switch (uses more CPU but is faster)."
+          "help": "When on, MusicFlow will fetch this plugin playlists once on every start/restart."
         }
       },
-      "documentation": "### Features\nAutomatically fetches Netease Cloud Music rankings and syncs them into the local music library. Supports multi-selecting charts; charts are shown in the \"Local Playlists\" section on the home page (played straight from the local library, no import needed).\n\n### Configuration\n- Select the charts to sync (multi-select);\n- Configure how many charts the \"Local Playlists\" section shows on the home page;\n- The home page shows a separate section per selected chart."
+      "documentation": "Fetches NetEase Cloud Music top charts via go-music-dl and syncs them into the local library. Multi-select charts, fingerprint-based dedup, unmatched tracks backfilled by backend auto-match through gmdl. Shown in the \"Local Playlists\" section on the home page."
     }
   }
 }

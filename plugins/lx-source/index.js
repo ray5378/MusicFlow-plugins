@@ -33,7 +33,7 @@ globalThis.__mfPlugin = {
   manifest: {
     id: "lx-source",
     name: "洛雪音源",
-    version: "1.2.15",
+    version: "1.2.16",
     type: "source",
     description:
       "洛雪(LX Music)音源内联运行时(纯取链):把你自己的洛雪音源 .js 直接放进 MusicFlow 沙箱执行," +
@@ -604,7 +604,15 @@ globalThis.__mfPlugin = {
         delete envReady[prev];
       }
       try { await host.jsenv.destroy(envName); } catch (_) {}
-      await host.jsenv.create(envName, SHIM + "\n" + code);
+      // 宿主异步 host.* 失败时**不 reject**，而是 resolve 错误信封
+      // { ok:false, status:0, error:{name,message} }（sandbox.ts hostErrorEnvelope）。
+      // 旧实现忽略返回值 → create 被拒（如子环境数量达上限）也当成功 → envReady 置真
+      // → probeEnv 对不存在的环境连刷 7 条 host.execute 异常，最终只报含糊的「沙箱无返回」。
+      const cr = await host.jsenv.create(envName, SHIM + "\n" + code);
+      if (cr && cr.ok === false) {
+        const em = cr.error && (cr.error.message || cr.error);
+        throw new Error("沙箱子环境创建失败: " + String(em || "unknown"));
+      }
       envReady[envName] = true;
       envOfIdx[idx] = envName;
     }
@@ -628,6 +636,12 @@ globalThis.__mfPlugin = {
         }
         let r = null;
         try { r = await host.jsenv.execute(envName, PROBE_CODE); } catch (_) { return null; }
+        // 环境不存在/已销毁/创建被拒：错误信封里是 {ok:false,error:{message}}，立刻收手，
+        // 不再空转剩余轮次（每轮都会再刷一条 host.execute 执行异常）。
+        if (r && r.ok === false) {
+          const em = String((r.error && (r.error.message || r.error)) || "");
+          if (/jsenv 不存在|已销毁|数量已达上限|创建失败/.test(em)) return null;
+        }
         try { info = JSON.parse(r && r.result ? r.result : "null"); } catch (_) { info = null; }
         if (info && info.s && info.s.length) break;
       }

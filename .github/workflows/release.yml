@@ -24,6 +24,9 @@ on:
       - "plugins/playlist-cleaner/**"
       - "plugins/daily-rec-platform/**"
       - "plugins/lx-source/**"
+      - "plugins/kuwo-chart/**"
+      - "plugins/migu-chart/**"
+      - "plugins/soda-chart/**"
   workflow_dispatch:
     inputs:
       pluginIds:

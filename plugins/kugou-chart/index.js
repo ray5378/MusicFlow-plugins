@@ -1,24 +1,26 @@
 // ============================================================================
-//  MusicFlow 外置插件：酷狗榜单 (recommender)
+//  MusicFlow 外置插件：酷狗音乐榜单 (recommender) — 数据源走 go-music-dl
 // ----------------------------------------------------------------------------
-//  自动抓取酷狗排行榜并同步到本地音乐库，在首页推荐分区展示。
+//  通过局域网部署的 go-music-dl 服务拉取酷狗排行榜(toplists/toplist_songs)，
+//  同步到本地库。歌曲匹配/在线补全沿用主项目既有门禁逻辑(与 qq-chart 同语义)。
+//  首页展示走「本地歌单(localPlatformRecommend)」：直接读本地库榜单歌单，
+//  点开即本地播放；未匹配的占位条目由后端 auto-match 经 gmdl 补成可播行。
 //
 //  沙箱契约(QuickJS VM 内运行,拿不到 Node 能力):
-//    - 纯 JS 脚本:globalThis.__mfPlugin = { manifest, create(host) };
+//    - globalThis.__mfPlugin = { manifest, create(host) };
 //    - 网络走 host.http(url, { method, headers, timeout });
-//    - host.config 每次调用前刷新为最新插件配置;
-//    - 权限:manifest.permissions 声明的能力可用。
+//    - host.config 每次调用前刷新为最新插件配置。
 // ============================================================================
 
 globalThis.__mfPlugin = {
   manifest: {
     id: "kugou-chart",
     name: "酷狗榜单",
-    version: "1.7.1",
+    version: "1.8.0",
     type: "recommender",
     schedules: true,
     description:
-      "抓取酷狗排行榜（TOP500、飙升榜、网络红歌榜、DJ热歌榜）并同步到本地库。支持多选榜单，未匹配的歌曲通过在线源补全或外部占位由后端auto-match补全。首页以「本地歌单」分区直接展示已入库榜单，无需导入即可播放。TOP500使用V3 API一次拉满全部500首。",
+      "通过 go-music-dl 拉取酷狗排行榜（TOP500、飙升榜、新歌榜等）并同步到本地库。支持多选榜单，歌曲按指纹去重，未匹配的条目由后端 auto-match 经 gmdl 补全为可播。首页以「本地歌单」分区展示，无需导入即可播放。",
     capabilities: ["localPlatformRecommend"],
     defaultEnabled: true,
     minAppVersion: "1.7.39",
@@ -27,22 +29,82 @@ globalThis.__mfPlugin = {
     recommendCacheTtlSeconds: 120,
     author: "ray5378",
     homepage: "https://github.com/ray5378/MusicFlow-plugins",
-    downloadUrl:
-      "https://github.com/ray5378/MusicFlow-plugins/releases/download/kugou-chart-v1.7.0/kugou-chart.tar.gz",
+    downloadUrl: "https://github.com/ray5378/MusicFlow-plugins/releases/download/kugou-chart-v1.7.1/kugou-chart.tar.gz",
     configSchema: [
       {
-        key: "rankIds",
+        key: "baseUrl",
+        label: "go-music-dl 服务地址",
+        group: "backend",
+        type: "url",
+        required: true,
+        default: "http://192.168.10.240:18180",
+        help: "go-music-dl 网页服务地址（榜单数据取链共用），如 http://192.168.1.10:18180",
+      },
+      {
+        key: "chartIds",
         label: "选择榜单（可多选）",
         type: "multiselect",
         required: true,
         options: [
-          { "value": "8888", "label": "酷狗TOP500" },
-          { "value": "6666", "label": "飙升榜" },
-          { "value": "23784", "label": "网络红歌榜" },
-          { "value": "24971", "label": "DJ热歌榜" }
+          { value: "8888", label: "TOP500" },
+          { value: "31308", label: "内地榜" },
+          { value: "6666", label: "飙升榜" },
+          { value: "74534", label: "新歌榜" },
+          { value: "85897", label: "国潮音乐榜" },
+          { value: "100530", label: "视频号热歌榜" },
+          { value: "51341", label: "民谣榜" },
+          { value: "59900", label: "纯音乐榜" },
+          { value: "33160", label: "电音榜" },
+          { value: "82831", label: "网络热歌榜" },
+          { value: "87783", label: "深圳榜" },
+          { value: "52144", label: "短视频热歌榜" },
+          { value: "59896", label: "摇滚榜" },
+          { value: "24971", label: "DJ热歌榜" },
+          { value: "80025", label: "国乐榜" },
+          { value: "85432", label: "百万收藏榜" },
+          { value: "52767", label: "短视频收藏人气榜" },
+          { value: "84235", label: "名品堂" },
+          { value: "33165", label: "粤语金曲榜" },
+          { value: "31310", label: "欧美榜" },
+          { value: "51340", label: "伤感榜" },
+          { value: "31311", label: "韩国榜" },
+          { value: "31312", label: "日本榜" },
+          { value: "31313", label: "香港地区榜" },
+          { value: "42807", label: "JOOX香港热歌榜" },
+          { value: "49225", label: "80后热歌榜" },
+          { value: "54848", label: "台湾地区榜" },
+          { value: "59895", label: "R&B榜" },
+          { value: "44412", label: "说唱先锋榜" },
+          { value: "49223", label: "90后热歌榜" },
+          { value: "42808", label: "KKBOX风云榜" },
+          { value: "49224", label: "00后热歌榜" },
+          { value: "33162", label: "ACG新歌榜" },
+          { value: "35811", label: "会员热歌榜" },
+          { value: "33166", label: "欧美金曲榜" },
+          { value: "33163", label: "影视金曲榜" },
+          { value: "59897", label: "爵士榜" },
+          { value: "59898", label: "乡村音乐榜" },
+          { value: "65234", label: "儿歌榜" },
+          { value: "60170", label: "闽南语榜" },
+          { value: "46910", label: "综艺新歌榜" },
+          { value: "30972", label: "酷狗音乐人原创榜" },
+          { value: "37361", label: "酷狗识曲榜" },
+          { value: "59899", label: "古典榜" },
+          { value: "4681", label: "美国BillBoard榜" },
+          { value: "108332", label: "粤剧榜" },
+          { value: "25028", label: "Beatport电子舞曲榜" },
+          { value: "108333", label: "京剧榜" },
+          { value: "4680", label: "英国单曲榜" },
+          { value: "108335", label: "南音榜" },
+          { value: "38623", label: "韩国Melon音乐榜" },
+          { value: "4673", label: "日本公信榜" },
+          { value: "46868", label: "日本SS榜" },
+          { value: "36107", label: "小语种热歌榜" },
+          { value: "60171", label: "越南语榜" },
+          { value: "60172", label: "泰语榜" },
         ],
         default: ["8888"],
-        help: "选择要同步到本地音乐库的酷狗榜单，可以多选",
+        help: "选择要同步的酷狗排行榜，可以多选",
       },
       {
         key: "homeCount",
@@ -58,286 +120,317 @@ globalThis.__mfPlugin = {
         group: "recommend",
         type: "number",
         default: 31,
-        help: "数值越小越靠前。QQ音乐榜单/酷狗榜单/网易云榜单按此值在首页「本地歌单」分区排列(1~100,默认 31)",
+        help: "数值越小越靠前。榜单类插件按此值在首页「本地歌单」分区排列(1~100)",
+      },
+      {
+        key: "scheduleEnabled",
+        label: "参与每日定时同步",
+        group: "schedule",
+        type: "switch",
+        default: true,
+        help: "关闭后，每天定点那次自动同步会跳过本插件（手动刷新按钮仍然可用）。",
+      },
+      {
+        key: "runOnBoot",
+        label: "容器启动时拉取一次",
+        group: "schedule",
+        type: "switch",
+        default: false,
+        help: "打开后，MusicFlow 每次启动/重启会补拉一次本插件的歌单（适合榜单类插件保持最新）。",
       },
     ],
     documentation:
-      "### 功能介绍\n自动抓取酷狗排行榜并同步到本地音乐库，支持多选榜单，在首页「本地歌单」分区展示（直连本地库播放，无需导入）。\n\n使用 V3 API 一次拉取全部歌曲，无需配置分页，TOP500 直接拉满全部 500 首。\n\n### 配置说明\n- 选择要同步的榜单，可以多选；\n- 配置首页「本地歌单」展示的榜单数量；\n- 首页按所选榜单独立展示分区。",
-  
+      "### 功能介绍\n通过 go-music-dl 拉取酷狗音乐排行榜并同步到本地音乐库，支持多选榜单，歌曲按指纹去重。首页「本地歌单」分区直接展示已入库榜单，无需导入即可播放。\n\n### 配置说明\n- 填写 go-music-dl 服务地址；\n- 选择要同步的榜单，可以多选；\n- 配置首页展示数量与排序。",
     i18n: {
-  "en": {
-    "name": "Kugou Charts",
-    "description": "Fetches Kugou ranking charts (TOP 500, Trending, Online Red Songs, DJ Hot Songs) and syncs them into the local library. Multiple charts can be selected; unmatched songs are backfilled via online sources, external placeholders, or the backend auto-match. Charts are shown directly in the \"Local Playlists\" section on the home page, ready to play without import. TOP 500 uses the V3 API to pull all 500 songs in one request.",
-    "groups": {
-      "recommend": "Recommend",
-      "schedule": "Scheduling"
+      en: {
+        name: "Kugou Charts",
+        description: "Fetches Kugou top charts via go-music-dl and syncs them into the local library. Multi-select charts, fingerprint-based dedup, unmatched tracks backfilled by backend auto-match through gmdl. Shown in the \"Local Playlists\" section on the home page.",
+        groups: { backend: "Backend", recommend: "Recommend", schedule: "Scheduling" },
+        fields: {
+          baseUrl: { label: "go-music-dl service URL", help: "URL of the go-music-dl web service (chart data and stream share it), e.g. http://192.168.1.10:18180" },
+          chartIds: {
+            label: "Select charts (multi-select)",
+            help: "Select which 酷狗 charts to sync (multi-select)",
+            options: { "8888": "TOP500", "31308": "内地榜", "6666": "飙升榜", "74534": "新歌榜", "85897": "国潮音乐榜", "100530": "视频号热歌榜", "51341": "民谣榜", "59900": "纯音乐榜", "33160": "电音榜", "82831": "网络热歌榜", "87783": "深圳榜", "52144": "短视频热歌榜", "59896": "摇滚榜", "24971": "DJ热歌榜", "80025": "国乐榜", "85432": "百万收藏榜", "52767": "短视频收藏人气榜", "84235": "名品堂", "33165": "粤语金曲榜", "31310": "欧美榜", "51340": "伤感榜", "31311": "韩国榜", "31312": "日本榜", "31313": "香港地区榜", "42807": "JOOX香港热歌榜", "49225": "80后热歌榜", "54848": "台湾地区榜", "59895": "R&B榜", "44412": "说唱先锋榜", "49223": "90后热歌榜", "42808": "KKBOX风云榜", "49224": "00后热歌榜", "33162": "ACG新歌榜", "35811": "会员热歌榜", "33166": "欧美金曲榜", "33163": "影视金曲榜", "59897": "爵士榜", "59898": "乡村音乐榜", "65234": "儿歌榜", "60170": "闽南语榜", "46910": "综艺新歌榜", "30972": "酷狗音乐人原创榜", "37361": "酷狗识曲榜", "59899": "古典榜", "4681": "美国BillBoard榜", "108332": "粤剧榜", "25028": "Beatport电子舞曲榜", "108333": "京剧榜", "4680": "英国单曲榜", "108335": "南音榜", "38623": "韩国Melon音乐榜", "4673": "日本公信榜", "46868": "日本SS榜", "36107": "小语种热歌榜", "60171": "越南语榜", "60172": "泰语榜" },
+          },
+          homeCount: { label: "Home playlists shown", help: "How many imported charts to show in the \"Local Playlists\" section on the home page (1~50, default 6)" },
+          sortOrder: { label: "Home display order", help: "Lower value sorts first. Chart plugins are arranged by this value in the \"Local Playlists\" section (1~100)" },
+          scheduleEnabled: { label: "Participate in daily scheduled sync", help: "When off, the daily auto-sync will skip this plugin (the manual refresh button still works)." },
+          runOnBoot: { label: "Fetch once on container startup", help: "When on, MusicFlow will fetch this plugin playlists once on every start/restart." },
+        },
+        documentation: "### Features\nFetches Kugou top charts via go-music-dl and syncs them into the local library. Multi-select charts, fingerprint-based dedup, unmatched tracks backfilled by backend auto-match through gmdl. Shown in the \"Local Playlists\" section on the home page.",
+      },
     },
-    "fields": {
-      "rankIds": {
-        "label": "Select charts (multi-select)",
-        "help": "Select which Kugou charts to sync into the local music library (multi-select)",
-        "options": {
-          "6666": "Trending Chart",
-          "8888": "Kugou TOP 500",
-          "23784": "Online Red Songs Chart",
-          "24971": "DJ Hot Songs Chart"
-        }
-      },
-      "homeCount": {
-        "label": "Home playlists shown",
-        "help": "How many imported charts to show in the \"Local Playlists\" section on the home page (1~50, default 6)"
-      },
-      "sortOrder": {
-        "label": "Home display order",
-        "help": "Lower value sorts first. QQ Music / Kugou / Netease charts are arranged by this value in the \"Local Playlists\" section on the home page (1~100, default 31)"
-      },
-      "scheduleEnabled": {
-        "label": "Participate in daily scheduled sync",
-        "help": "When off, the daily auto-sync will skip this plugin (the manual refresh button still works)."
-      },
-      "runOnBoot": {
-        "label": "Fetch once on container startup",
-        "help": "When on, MusicFlow will fetch this plugin playlists once on every start/restart (keeps chart-type plugins up to date)."
-      },
-      "batchParallel": {
-        "label": "Allow parallel execution",
-        "help": "Off (default): this plugin's scheduled/batch jobs always run serially in the global queue; On: allowed to run in parallel with other plugins that enable this switch (uses more CPU but is faster)."
-      }
-    },
-    "documentation": "### Features\nAutomatically fetches Kugou ranking charts and syncs them into the local music library. Supports multi-selecting charts; charts are shown in the \"Local Playlists\" section on the home page (played straight from the local library, no import needed).\n\nUses the V3 API to pull all songs in one request — no pagination config needed; TOP 500 pulls all 500 songs at once.\n\n### Configuration\n- Select the charts to sync (multi-select);\n- Configure how many charts the \"Local Playlists\" section shows on the home page;\n- The home page shows a separate section per selected chart."
-  }
-},
   },
 
   create(host) {
+    var PLATFORM = "kugou";
+    var PLATFORM_CN = "酷狗";
+    var PLAYLIST_PREFIX = "pl-kugou-chart-";
     var CHART_NAME = {
       "8888": "TOP500",
+      "31308": "内地榜",
       "6666": "飙升榜",
-      "23784": "网络红歌榜",
+      "74534": "新歌榜",
+      "85897": "国潮音乐榜",
+      "100530": "视频号热歌榜",
+      "51341": "民谣榜",
+      "59900": "纯音乐榜",
+      "33160": "电音榜",
+      "82831": "网络热歌榜",
+      "87783": "深圳榜",
+      "52144": "短视频热歌榜",
+      "59896": "摇滚榜",
       "24971": "DJ热歌榜",
+      "80025": "国乐榜",
+      "85432": "百万收藏榜",
+      "52767": "短视频收藏人气榜",
+      "84235": "名品堂",
+      "33165": "粤语金曲榜",
+      "31310": "欧美榜",
+      "51340": "伤感榜",
+      "31311": "韩国榜",
+      "31312": "日本榜",
+      "31313": "香港地区榜",
+      "42807": "JOOX香港热歌榜",
+      "49225": "80后热歌榜",
+      "54848": "台湾地区榜",
+      "59895": "R&B榜",
+      "44412": "说唱先锋榜",
+      "49223": "90后热歌榜",
+      "42808": "KKBOX风云榜",
+      "49224": "00后热歌榜",
+      "33162": "ACG新歌榜",
+      "35811": "会员热歌榜",
+      "33166": "欧美金曲榜",
+      "33163": "影视金曲榜",
+      "59897": "爵士榜",
+      "59898": "乡村音乐榜",
+      "65234": "儿歌榜",
+      "60170": "闽南语榜",
+      "46910": "综艺新歌榜",
+      "30972": "酷狗音乐人原创榜",
+      "37361": "酷狗识曲榜",
+      "59899": "古典榜",
+      "4681": "美国BillBoard榜",
+      "108332": "粤剧榜",
+      "25028": "Beatport电子舞曲榜",
+      "108333": "京剧榜",
+      "4680": "英国单曲榜",
+      "108335": "南音榜",
+      "38623": "韩国Melon音乐榜",
+      "4673": "日本公信榜",
+      "46868": "日本SS榜",
+      "36107": "小语种热歌榜",
+      "60171": "越南语榜",
+      "60172": "泰语榜",
     };
-    var KUGOU_V3_API = "http://mobilecdn.kugou.com/api/v3/rank/song";
-    var PLAYLIST_PREFIX = "pl-kugou-chart-";
+
+    function baseOf(config) {
+      return String((config && config.baseUrl) || "http://192.168.10.240:18180").replace(/\/+$/, "");
+    }
 
     function norm(s) {
       return String(s || "").toLowerCase().replace(/[^\w\u4e00-\u9fa5]/g, "");
     }
 
-    async function fetchJson(url) {
+    function decodeEntities(s) {
+      return String(s == null ? "" : s)
+        .replace(/&#34;/g, '"').replace(/&#39;/g, "'").replace(/&quot;/g, '"')
+        .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+        .replace(/&#(\d+);/g, function (_, d) { try { return String.fromCharCode(parseInt(d, 10)); } catch (e) { return _; } });
+    }
+
+    async function httpText(url, timeout) {
       var r = await host.http(url, {
         method: "GET",
         headers: { "User-Agent": "Mozilla/5.0 (compatible; MusicFlow/1.0)" },
-        timeout: 15000,
+        timeout: timeout || 30000,
       });
       if (!r.ok) throw new Error("HTTP " + (r.status == null ? "?" : r.status) + ": " + url);
-      try { return JSON.parse(r.body); } catch (e) { throw new Error("JSON 解析失败: " + (e.message || e)); }
+      return String(r.body || "");
     }
 
-    function parseArtist(authors) {
-      if (!authors || !Array.isArray(authors)) return "";
-      var names = authors.map(function (a) { return String(a.author_name || "").trim(); }).filter(Boolean);
-      return names.join(", ");
+    function attr(tag, name) {
+      var re = new RegExp('\\b' + name + '="([^"]*)"');
+      var m = re.exec(tag);
+      return m ? decodeEntities(m[1]) : "";
+    }
+
+    /** 解析 /music/toplist_songs 页面里的 song-card 为歌曲数组 */
+    function parseSongCards(html) {
+      var out = [];
+      var cardRe = /<li\s+class="song-card"([\s\S]*?)>/g;
+      var m;
+      while ((m = cardRe.exec(html)) !== null) {
+        var block = m[1];
+        var name = attr(block, "data-name");
+        if (!name) continue;
+        out.push({
+          id: attr(block, "data-id"),
+          source: attr(block, "data-source") || PLATFORM,
+          name: name,
+          artist: attr(block, "data-artist"),
+          album: attr(block, "data-album"),
+          duration: (parseInt(attr(block, "data-duration"), 10) || 0) * 1000, // 秒 → 毫秒
+          cover: attr(block, "data-cover"),
+        });
+      }
+      return out;
     }
 
     async function matchLocal(title, artist, album, durationMs, cache) {
-      // 快速路径:宿主统一匹配器(host.songs.match,核心 v2.3.9+;与「加入库」导入前
-      // 匹配同源同语义,四维评分由核心统一维护)。宿主侧带索引缓存,逐首调用开销低;
-      // 旧宿主无此 API 时回退下方本地实现,行为不变。
       try {
         if (host.songs && typeof host.songs.match === "function") {
           var hostHit = await host.songs.match([{ title: title, artist: artist, album: album, duration: durationMs > 0 ? Math.round(durationMs / 1000) : 0 }]);
           if (Array.isArray(hostHit)) return hostHit[0] || null;
         }
       } catch (e) { /* 回退本地匹配 */ }
-      var key = String(title || "") + "|" + String(artist || "");
+      var key = String(title || "") + "|" + String(artist || "") + "|" + String(album || "");
       if (cache.has(key)) return cache.get(key);
       var tNorm = norm(title);
       if (!tNorm) { cache.set(key, null); return null; }
       var aNorm = norm(artist);
       var hits = [];
-      // 首轮带歌手搜(宿主已支持分词 AND,能命中 title/artist 都含词的候选);
-      // 0 条才回退裸歌名,回退时拉大候选量避免同名多版本被截断漏掉正确歌手。
       try { hits = (await host.songs.search([title, artist].filter(Boolean).join(" "), { limit: 50 })) || []; } catch (e) { hits = []; }
       if (!hits.length) { try { hits = (await host.songs.search(title, { limit: 200 })) || []; } catch (e) { hits = []; } }
       if (!hits.length) { cache.set(key, null); return null; }
       var best = null, bestScore = -1;
       for (var i = 0; i < hits.length; i++) {
         var h = hits[i], hT = norm(h.title), hA = norm(h.artist), sc = 0;
-        // 歌名硬:必须精确相等(不再收 60 包含分——同名单曲不得绑到 Live/Remix 等变体)。
         if (hT !== tNorm) continue;
-        // 歌手硬:期望歌手非空时必须互相包含(处理 "G.E.M.邓紫棋" vs "邓紫棋");
-        // 歌手不符 = 同名异曲,直接排除,绝不退而求其次绑同名歌。
         if (aNorm) {
           if (!(hA && (hA.indexOf(aNorm) >= 0 || aNorm.indexOf(hA) >= 0))) continue;
           sc = 140;
         } else {
           sc = 100;
         }
-        // 时长软:双方均可比且差 ≤5s 加分(多版本择优,不否决)。
-        // 本地库 duration 存秒(songs.duration 由 scanner 写入,music-metadata 单位秒),
-        // 榜单侧传毫秒 → 本地值 <1000 视为秒先转毫秒再比较。
         if (durationMs > 0) {
           var rawDur = Number(h.duration) || 0;
           var hDurMs = rawDur > 0 && rawDur < 1000 ? rawDur * 1000 : rawDur;
           if (hDurMs > 0 && Math.abs(hDurMs - durationMs) <= 5000) sc += 10;
         }
-        // 专辑软:归一后一致加分(同上,仅用于同歌名同歌手多版本择优)。
         if (album && h.album && norm(album) === norm(h.album)) sc += 5;
         if (sc > bestScore) { bestScore = sc; best = h; }
       }
-      // 过线:期望歌手时须 140(歌名100+歌手40),无歌手信息时歌名精确即可。
       var pass = best && ((aNorm && bestScore >= 140) || (!aNorm && bestScore >= 100));
       var id = pass ? best.id : null;
       cache.set(key, id);
       return id;
     }
 
-    // 导入命中门禁:透传专辑/时长(秒),宿主按「标题+歌手+专辑+时长」全维度核实。
     async function completeOnline(title, artist, album, durationMs) {
       try {
         var res = await host.sources.complete({
           artist: artist, title: title,
           album: album || "",
           duration: durationMs > 0 ? Math.round(durationMs / 1000) : 0,
+          sourceId: "go-music-dl",
         });
         return res && res.songId ? res.songId : null;
       } catch (e) { return null; }
     }
 
-    /** 抓取单个榜单所有歌曲 */
-    async function fetchAllSongs(rankid) {
-      // 使用 V3 API，一次请求拉取全部（pagesize=500）
-      var url = KUGOU_V3_API + "?rankid=" + rankid + "&page=1&pagesize=500&json=true";
-      var data = await fetchJson(url);
-      if (!data || !data.data || !Array.isArray(data.data.info)) {
-        host.log("酷狗" + (CHART_NAME[rankid] || rankid) + " V3 API 返回异常，尝试旧版 API");
-        return await fetchAllPagesFallback(rankid);
+    /** 抓单个榜单 → 处理成 entries；榜单内按 fingerprint 去重。
+     *  跨榜单不去重：后端按 songId 复用保证「同一首歌只入库一次、可属多个歌单」，
+     *  插件若跨榜单去重会导致飙升榜/新歌榜等因与热歌榜重合而缺歌。 */
+    async function fetchAndProcess(chartId, cache) {
+      var chartName = CHART_NAME[chartId] || ("榜单 " + chartId);
+      var qs = new URLSearchParams({ source: PLATFORM, toplist_id: chartId });
+      var html = await httpText(baseOf(host.config) + "/music/toplist_songs?" + qs.toString(), 40000);
+      var songsArr = parseSongCards(html);
+      if (!songsArr.length) throw new Error("gmdl " + PLATFORM_CN + chartName + " 榜单无歌曲(可能不支持或接口变更)");
+      var entries = [], matched = 0, online = 0, external = 0, dedup = 0;
+      var fpSeen = new Set(); // 仅本榜单内去重（榜单自身若有重复条目）
+      for (var i = 0; i < songsArr.length; i++) {
+        var s = songsArr[i];
+        var title = String(s.name || "").trim();
+        if (!title) continue;
+        var artist = String(s.artist || "").trim();
+        var album = String(s.album || "").trim();
+        var duration = s.duration || 0;
+        var fp = norm(title) + "|" + norm(artist) + "|" + norm(album);
+        if (fpSeen.has(fp)) { dedup++; continue; }
+        fpSeen.add(fp);
+        var localId = null;
+        try { localId = await matchLocal(title, artist, album, duration, cache); } catch (e) { localId = null; }
+        if (localId) { entries.push({ songId: localId }); matched++; continue; }
+        var completedId = null;
+        try { completedId = await completeOnline(title, artist, album, duration); } catch (e) { completedId = null; }
+        if (completedId) { entries.push({ songId: completedId }); online++; continue; }
+        entries.push({
+          externalSongId: PLATFORM + ":" + s.id,
+          externalTitle: title, externalArtist: artist, externalAlbum: album, externalDuration: duration,
+        });
+        external++;
       }
-      var songs = data.data.info;
-      host.log("酷狗" + (CHART_NAME[rankid] || rankid) + " V3 API 获取 " + songs.length + " 首(共" + (data.data.total || "?") + "首)");
-      return songs;
+      return { chartName: chartName, entries: entries, matched: matched, online: online, external: external, dedup: dedup };
     }
 
-    /** 旧版 API 分页回退 */
-    async function fetchAllPagesFallback(rankid) {
-      var allSongs = [];
-      for (var page = 1; page <= 20; page++) {
-        var url = "http://m.kugou.com/rank/info/?rankid=" + rankid + "&page=" + page + "&json=true";
-        var data = await fetchJson(url);
-        if (!data || !data.songs || !Array.isArray(data.songs.list)) break;
-        var pageSongs = data.songs.list;
-        if (pageSongs.length === 0) break;
-        allSongs = allSongs.concat(pageSongs);
-        host.log("酷狗" + (CHART_NAME[rankid] || rankid) + " 旧版API第" + page + "页获取 " + pageSongs.length + " 首, 累计 " + allSongs.length + " 首(共" + (data.songs.total || "?") + "首)");
-      }
-      return allSongs;
-    }
-
-    /** 处理单首歌曲生成 entry，返回 { entry, type } */
-    async function processItem(item, cache) {
-      var title = String(item.songname || "").trim();
-      if (!title) return null;
-      var artist = parseArtist(item.authors);
-      var album = String(item.album_name || "").trim();
-      var duration = Number(item.duration || 0) * 1000;
-      var hash = String(item.hash || item.filehash || "").trim();
-      var localId = null;
-      try { localId = await matchLocal(title, artist, album, duration, cache); } catch (e) { localId = null; }
-      if (localId) return { entry: { songId: localId }, type: "local" };
-      var completedId = null;
-      try { completedId = await completeOnline(title, artist, album, duration); } catch (e) { completedId = null; }
-      if (completedId) return { entry: { songId: completedId }, type: "online" };
-      return { entry: { externalSongId: "kugou:" + hash, externalTitle: title, externalArtist: artist, externalAlbum: album, externalDuration: duration > 0 ? duration : null }, type: "external" };
-    }
-
-    /** 解析 config 中 rankIds 配置 */
-    function parseRankIds(config) {
-      var raw = config && config.rankIds;
-      if (!raw) return ["8888"];
+    function parseChartIds(config) {
+      var raw = config && config.chartIds;
+      if (!raw) return ["16"];
       if (Array.isArray(raw)) return raw.filter(Boolean).map(String);
       if (typeof raw === "string") return raw.split(",").map(function (s) { return s.trim(); }).filter(Boolean);
-      return ["8888"];
+      return ["16"];
     }
 
-    // 首页「本地歌单」分区(localPlatformRecommend)：直接读取本插件每日同步入库的榜单
-    // 歌单。封面/数量均取自本地库(DB)字段，真实且无网络依赖；点击即本地播放，三端统一
-    // 走本地库直连，绝不走 go-music-dl 导入路线。未同步入库的榜单不展示。
     return {
-      /** 首页本地歌单分区(localPlatformRecommend)：读取已入库榜单歌单 */
       async recommendLocal(config) {
-        var rankIds = parseRankIds(config);
+        var chartIds = parseChartIds(config);
         var homeCount = Number(config && config.homeCount) || 6;
         var sortOrder = Number(config && config.sortOrder) || 31;
         var playlists = [];
-        for (var i = 0; i < rankIds.length && playlists.length < homeCount; i++) {
-          var rid = rankIds[i];
+        for (var i = 0; i < chartIds.length && playlists.length < homeCount; i++) {
+          var cid = chartIds[i];
           try {
             var getOne = host.playlists.getMeta || host.playlists.get;
-            var p = await getOne(PLAYLIST_PREFIX + rid);
-            if (!p) continue; // 未同步入库 → 不在本地分区展示
+            var p = await getOne(PLAYLIST_PREFIX + cid);
+            if (!p) continue;
             playlists.push({
               id: p.id,
-              name: p.name || ("酷狗·" + (CHART_NAME[rid] || rid)),
+              name: p.name || (PLATFORM_CN + "音乐·" + (CHART_NAME[cid] || cid)),
               coverArt: p.cover_art ? ("pl-" + p.id) : "",
               songCount: p.song_count || 0,
             });
-          } catch (e) {
-            // 单榜读取失败跳过，不影响其它榜
-          }
+          } catch (e) { /* 单榜读取失败跳过 */ }
         }
-        host.log("酷狗榜单本地分区展示: " + playlists.length + " 个已入库榜单");
-        return { channels: [{ source: "kugou", name: "酷狗榜单", count: playlists.length, sortOrder: sortOrder, subtag: "每日更新", playlists: playlists }] };
+        host.log(PLATFORM_CN + "音乐榜单本地分区展示: " + playlists.length + " 个已入库榜单");
+        return { channels: [{ source: PLATFORM, name: PLATFORM_CN + "音乐榜单", count: playlists.length, sortOrder: sortOrder, subtag: "每日更新", playlists: playlists }] };
       },
 
-      /** 每日定时任务：抓取所有所选榜单 → 写入独立歌单 */
       runDailyJob: async function () {
         var config = host.config || {};
-        var rankIds = parseRankIds(config);
+        var chartIds = parseChartIds(config);
+        if (!baseOf(config)) { host.log(PLATFORM_CN + "音乐榜单跳过：未配置 go-music-dl 服务地址"); return "跳过：缺少 baseUrl"; }
         var cache = new Map();
-        var totalEntries = 0, totalMatched = 0, totalOnline = 0, totalExternal = 0;
+        var totalEntries = 0, totalMatched = 0, totalOnline = 0, totalExternal = 0, totalDedup = 0;
         var successCount = 0;
-
-        // 清理 v1.0.x 遗留的固定歌单 id: pl-kugou-chart
-        try {
-          await host.playlists.delete("pl-kugou-chart");
-          host.log("清理旧版遗留固定歌单: pl-kugou-chart");
-        } catch (e) {
-          // 不存在忽略
-        }
-
-        for (var i = 0; i < rankIds.length; i++) {
-          var rid = rankIds[i];
-          var rname = CHART_NAME[rid] || ("榜单 " + rid);
+        for (var i = 0; i < chartIds.length; i++) {
+          var cid = chartIds[i];
+          var cname = CHART_NAME[cid] || ("榜单 " + cid);
           try {
-            var allSongs = await fetchAllSongs(rid);
-            var entries = [];
-            var matched = 0, online = 0, external = 0;
-            for (var j = 0; j < allSongs.length; j++) {
-              var result = await processItem(allSongs[j], cache);
-              if (result) {
-                entries.push(result.entry);
-                if (result.type === "local") matched++;
-                else if (result.type === "online") online++;
-                else external++;
-              }
-            }
-            await host.playlists.upsert(PLAYLIST_PREFIX + rid, {
-              name: "酷狗·" + rname,
-              description: "酷狗排行榜 - " + rname + "，每日自动同步，共 " + entries.length + " 首",
-              entries: entries,
-              sourcePlatform: "kugou",
-              sourceUrl: "https://www.kugou.com/web/rank/",
+            var result = await fetchAndProcess(cid, cache);
+            host.log(PLATFORM_CN + "音乐 " + result.chartName + " 同步获取 " + result.entries.length + " 首(本地匹配 " + result.matched + ", 在线补全 " + result.online + ", 待补全 " + result.external + ", 去重 " + result.dedup + ")");
+            await host.playlists.upsert(PLAYLIST_PREFIX + cid, {
+              name: PLATFORM_CN + "音乐·" + result.chartName,
+              description: PLATFORM_CN + "音乐排行榜 - " + result.chartName + "，每日自动同步（gmdl）",
+              entries: result.entries,
+              matchProvider: "go-music-dl",
+              sourcePlatform: PLATFORM,
+              sourceUrl: "gmdl://chart/" + PLATFORM + "/" + cid,
             });
-            totalEntries += entries.length;
-            totalMatched += matched;
-            totalOnline += online;
-            totalExternal += external;
+            totalEntries += result.entries.length;
+            totalMatched += result.matched;
+            totalOnline += result.online;
+            totalExternal += result.external;
+            totalDedup += result.dedup;
             successCount++;
           } catch (e) {
-            host.log("酷狗" + rname + "同步失败: " + (e.message || e));
+            host.log(PLATFORM_CN + "音乐" + (CHART_NAME[cid] || cid) + "同步失败: " + (e.message || e));
           }
         }
-        var summary = "酷狗榜单同步完成: " + successCount + "/" + rankIds.length + " 个榜单, 共 " + totalEntries + " 首, 本地匹配 " + totalMatched + " 首, 在线补全 " + totalOnline + " 首, 待补全 " + totalExternal + " 首";
+        var summary = PLATFORM_CN + "音乐榜单同步完成: " + successCount + "/" + chartIds.length + " 个榜单, 共 " + totalEntries + " 首, 本地匹配 " + totalMatched + ", 在线补全 " + totalOnline + ", 待补全 " + totalExternal + ", 去重 " + totalDedup;
         host.log(summary);
         return summary;
       },

@@ -1,9 +1,9 @@
 {
   "id": "kugou-chart",
   "name": "酷狗榜单",
-  "version": "1.7.1",
+  "version": "1.8.0",
   "type": "recommender",
-  "description": "抓取酷狗排行榜（TOP500、飙升榜、网络红歌榜、DJ热歌榜）并同步到本地库。支持多选榜单，未匹配的歌曲通过在线源补全或外部占位由后端auto-match补全。首页以「本地歌单」分区直接展示已入库榜单，无需导入即可播放。TOP500使用V3 API一次拉满全部500首。",
+  "description": "通过 go-music-dl 拉取酷狗排行榜（TOP500、飙升榜、新歌榜等）并同步到本地库。支持多选榜单，歌曲按指纹去重，未匹配的条目由后端 auto-match 经 gmdl 补全为可播。首页以「本地歌单」分区展示，无需导入即可播放。",
   "capabilities": [
     "localPlatformRecommend"
   ],
@@ -22,35 +22,252 @@
   "recommendCacheTtlSeconds": 120,
   "author": "ray5378",
   "homepage": "https://github.com/ray5378/MusicFlow-plugins",
-  "downloadUrl": "https://github.com/ray5378/MusicFlow-plugins/releases/download/kugou-chart-v1.7.1/kugou-chart.tar.gz",
+  "downloadUrl": "https://github.com/ray5378/MusicFlow-plugins/releases/download/kugou-chart-v1.8.0/kugou-chart.tar.gz",
   "configSchema": [
     {
-      "key": "rankIds",
+      "key": "baseUrl",
+      "label": "go-music-dl 服务地址",
+      "group": "backend",
+      "type": "url",
+      "required": true,
+      "default": "http://192.168.10.240:18180",
+      "help": "go-music-dl 网页服务地址（榜单数据取链共用），如 http://192.168.1.10:18180"
+    },
+    {
+      "key": "chartIds",
       "label": "选择榜单（可多选）",
       "type": "multiselect",
       "required": true,
       "options": [
         {
           "value": "8888",
-          "label": "酷狗TOP500"
+          "label": "TOP500"
+        },
+        {
+          "value": "31308",
+          "label": "内地榜"
         },
         {
           "value": "6666",
           "label": "飙升榜"
         },
         {
-          "value": "23784",
-          "label": "网络红歌榜"
+          "value": "74534",
+          "label": "新歌榜"
+        },
+        {
+          "value": "85897",
+          "label": "国潮音乐榜"
+        },
+        {
+          "value": "100530",
+          "label": "视频号热歌榜"
+        },
+        {
+          "value": "51341",
+          "label": "民谣榜"
+        },
+        {
+          "value": "59900",
+          "label": "纯音乐榜"
+        },
+        {
+          "value": "33160",
+          "label": "电音榜"
+        },
+        {
+          "value": "82831",
+          "label": "网络热歌榜"
+        },
+        {
+          "value": "87783",
+          "label": "深圳榜"
+        },
+        {
+          "value": "52144",
+          "label": "短视频热歌榜"
+        },
+        {
+          "value": "59896",
+          "label": "摇滚榜"
         },
         {
           "value": "24971",
           "label": "DJ热歌榜"
+        },
+        {
+          "value": "80025",
+          "label": "国乐榜"
+        },
+        {
+          "value": "85432",
+          "label": "百万收藏榜"
+        },
+        {
+          "value": "52767",
+          "label": "短视频收藏人气榜"
+        },
+        {
+          "value": "84235",
+          "label": "名品堂"
+        },
+        {
+          "value": "33165",
+          "label": "粤语金曲榜"
+        },
+        {
+          "value": "31310",
+          "label": "欧美榜"
+        },
+        {
+          "value": "51340",
+          "label": "伤感榜"
+        },
+        {
+          "value": "31311",
+          "label": "韩国榜"
+        },
+        {
+          "value": "31312",
+          "label": "日本榜"
+        },
+        {
+          "value": "31313",
+          "label": "香港地区榜"
+        },
+        {
+          "value": "42807",
+          "label": "JOOX香港热歌榜"
+        },
+        {
+          "value": "49225",
+          "label": "80后热歌榜"
+        },
+        {
+          "value": "54848",
+          "label": "台湾地区榜"
+        },
+        {
+          "value": "59895",
+          "label": "R&B榜"
+        },
+        {
+          "value": "44412",
+          "label": "说唱先锋榜"
+        },
+        {
+          "value": "49223",
+          "label": "90后热歌榜"
+        },
+        {
+          "value": "42808",
+          "label": "KKBOX风云榜"
+        },
+        {
+          "value": "49224",
+          "label": "00后热歌榜"
+        },
+        {
+          "value": "33162",
+          "label": "ACG新歌榜"
+        },
+        {
+          "value": "35811",
+          "label": "会员热歌榜"
+        },
+        {
+          "value": "33166",
+          "label": "欧美金曲榜"
+        },
+        {
+          "value": "33163",
+          "label": "影视金曲榜"
+        },
+        {
+          "value": "59897",
+          "label": "爵士榜"
+        },
+        {
+          "value": "59898",
+          "label": "乡村音乐榜"
+        },
+        {
+          "value": "65234",
+          "label": "儿歌榜"
+        },
+        {
+          "value": "60170",
+          "label": "闽南语榜"
+        },
+        {
+          "value": "46910",
+          "label": "综艺新歌榜"
+        },
+        {
+          "value": "30972",
+          "label": "酷狗音乐人原创榜"
+        },
+        {
+          "value": "37361",
+          "label": "酷狗识曲榜"
+        },
+        {
+          "value": "59899",
+          "label": "古典榜"
+        },
+        {
+          "value": "4681",
+          "label": "美国BillBoard榜"
+        },
+        {
+          "value": "108332",
+          "label": "粤剧榜"
+        },
+        {
+          "value": "25028",
+          "label": "Beatport电子舞曲榜"
+        },
+        {
+          "value": "108333",
+          "label": "京剧榜"
+        },
+        {
+          "value": "4680",
+          "label": "英国单曲榜"
+        },
+        {
+          "value": "108335",
+          "label": "南音榜"
+        },
+        {
+          "value": "38623",
+          "label": "韩国Melon音乐榜"
+        },
+        {
+          "value": "4673",
+          "label": "日本公信榜"
+        },
+        {
+          "value": "46868",
+          "label": "日本SS榜"
+        },
+        {
+          "value": "36107",
+          "label": "小语种热歌榜"
+        },
+        {
+          "value": "60171",
+          "label": "越南语榜"
+        },
+        {
+          "value": "60172",
+          "label": "泰语榜"
         }
       ],
       "default": [
         "8888"
       ],
-      "help": "选择要同步到本地音乐库的酷狗榜单，可以多选"
+      "help": "选择要同步的酷狗排行榜，可以多选"
     },
     {
       "key": "homeCount",
@@ -66,7 +283,7 @@
       "group": "recommend",
       "type": "number",
       "default": 31,
-      "help": "数值越小越靠前。QQ音乐榜单/酷狗榜单/网易云榜单按此值在首页「本地歌单」分区排列(1~100,默认 31)"
+      "help": "数值越小越靠前。榜单类插件按此值在首页「本地歌单」分区排列(1~100)"
     },
     {
       "key": "scheduleEnabled",
@@ -74,7 +291,7 @@
       "group": "schedule",
       "type": "switch",
       "default": true,
-      "help": "关闭后,每天定点那次自动同步会跳过本插件(手动刷新按钮仍然可用)。"
+      "help": "关闭后，每天定点那次自动同步会跳过本插件（手动刷新按钮仍然可用）。"
     },
     {
       "key": "runOnBoot",
@@ -82,28 +299,84 @@
       "group": "schedule",
       "type": "switch",
       "default": false,
-      "help": "打开后,MusicFlow 每次启动/重启会补拉一次本插件的歌单(适合榜单类插件保持最新)。"
+      "help": "打开后，MusicFlow 每次启动/重启会补拉一次本插件的歌单（适合榜单类插件保持最新）。"
     }
   ],
-  "documentation": "### 功能介绍\n自动抓取酷狗排行榜并同步到本地音乐库，支持多选榜单，在首页「本地歌单」分区展示（直连本地库播放，无需导入）。\n\n使用 V3 API 一次拉取全部歌曲，无需配置分页，TOP500 直接拉满全部 500 首。\n\n### 配置说明\n- 选择要同步的榜单，可以多选；\n- 配置首页「本地歌单」展示的榜单数量；\n- 首页按所选榜单独立展示分区。",
-  "schedules": true,
+  "documentation": "### 功能介绍\n通过 go-music-dl 拉取酷狗音乐排行榜并同步到本地音乐库，支持多选榜单，歌曲按指纹去重。首页「本地歌单」分区直接展示已入库榜单，无需导入即可播放。\n\n### 配置说明\n- 填写 go-music-dl 服务地址；\n- 选择要同步的榜单，可以多选；\n- 配置首页展示数量与排序。",
   "i18n": {
     "en": {
       "name": "Kugou Charts",
-      "description": "Fetches Kugou ranking charts (TOP 500, Trending, Online Red Songs, DJ Hot Songs) and syncs them into the local library. Multiple charts can be selected; unmatched songs are backfilled via online sources, external placeholders, or the backend auto-match. Charts are shown directly in the \"Local Playlists\" section on the home page, ready to play without import. TOP 500 uses the V3 API to pull all 500 songs in one request.",
+      "description": "Fetches Kugou top charts via go-music-dl and syncs them into the local library. Multi-select charts, fingerprint-based dedup, unmatched tracks backfilled by backend auto-match through gmdl. Shown in the \"Local Playlists\" section on the home page.",
       "groups": {
+        "backend": "Backend",
         "recommend": "Recommend",
         "schedule": "Scheduling"
       },
       "fields": {
-        "rankIds": {
+        "baseUrl": {
+          "label": "go-music-dl service URL",
+          "help": "URL of the go-music-dl web service (chart data and stream share it), e.g. http://192.168.1.10:18180"
+        },
+        "chartIds": {
           "label": "Select charts (multi-select)",
-          "help": "Select which Kugou charts to sync into the local music library (multi-select)",
+          "help": "Select which 酷狗 charts to sync (multi-select)",
           "options": {
-            "6666": "Trending Chart",
-            "8888": "Kugou TOP 500",
-            "23784": "Online Red Songs Chart",
-            "24971": "DJ Hot Songs Chart"
+            "8888": "TOP500",
+            "31308": "内地榜",
+            "6666": "飙升榜",
+            "74534": "新歌榜",
+            "85897": "国潮音乐榜",
+            "100530": "视频号热歌榜",
+            "51341": "民谣榜",
+            "59900": "纯音乐榜",
+            "33160": "电音榜",
+            "82831": "网络热歌榜",
+            "87783": "深圳榜",
+            "52144": "短视频热歌榜",
+            "59896": "摇滚榜",
+            "24971": "DJ热歌榜",
+            "80025": "国乐榜",
+            "85432": "百万收藏榜",
+            "52767": "短视频收藏人气榜",
+            "84235": "名品堂",
+            "33165": "粤语金曲榜",
+            "31310": "欧美榜",
+            "51340": "伤感榜",
+            "31311": "韩国榜",
+            "31312": "日本榜",
+            "31313": "香港地区榜",
+            "42807": "JOOX香港热歌榜",
+            "49225": "80后热歌榜",
+            "54848": "台湾地区榜",
+            "59895": "R&B榜",
+            "44412": "说唱先锋榜",
+            "49223": "90后热歌榜",
+            "42808": "KKBOX风云榜",
+            "49224": "00后热歌榜",
+            "33162": "ACG新歌榜",
+            "35811": "会员热歌榜",
+            "33166": "欧美金曲榜",
+            "33163": "影视金曲榜",
+            "59897": "爵士榜",
+            "59898": "乡村音乐榜",
+            "65234": "儿歌榜",
+            "60170": "闽南语榜",
+            "46910": "综艺新歌榜",
+            "30972": "酷狗音乐人原创榜",
+            "37361": "酷狗识曲榜",
+            "59899": "古典榜",
+            "4681": "美国BillBoard榜",
+            "108332": "粤剧榜",
+            "25028": "Beatport电子舞曲榜",
+            "108333": "京剧榜",
+            "4680": "英国单曲榜",
+            "108335": "南音榜",
+            "38623": "韩国Melon音乐榜",
+            "4673": "日本公信榜",
+            "46868": "日本SS榜",
+            "36107": "小语种热歌榜",
+            "60171": "越南语榜",
+            "60172": "泰语榜"
           }
         },
         "homeCount": {
@@ -112,7 +385,7 @@
         },
         "sortOrder": {
           "label": "Home display order",
-          "help": "Lower value sorts first. QQ Music / Kugou / Netease charts are arranged by this value in the \"Local Playlists\" section on the home page (1~100, default 31)"
+          "help": "Lower value sorts first. Chart plugins are arranged by this value in the \"Local Playlists\" section (1~100)"
         },
         "scheduleEnabled": {
           "label": "Participate in daily scheduled sync",
@@ -120,14 +393,10 @@
         },
         "runOnBoot": {
           "label": "Fetch once on container startup",
-          "help": "When on, MusicFlow will fetch this plugin playlists once on every start/restart (keeps chart-type plugins up to date)."
-        },
-        "batchParallel": {
-          "label": "Allow parallel execution",
-          "help": "Off (default): this plugin's scheduled/batch jobs always run serially in the global queue; On: allowed to run in parallel with other plugins that enable this switch (uses more CPU but is faster)."
+          "help": "When on, MusicFlow will fetch this plugin playlists once on every start/restart."
         }
       },
-      "documentation": "### Features\nAutomatically fetches Kugou ranking charts and syncs them into the local music library. Supports multi-selecting charts; charts are shown in the \"Local Playlists\" section on the home page (played straight from the local library, no import needed).\n\nUses the V3 API to pull all songs in one request — no pagination config needed; TOP 500 pulls all 500 songs at once.\n\n### Configuration\n- Select the charts to sync (multi-select);\n- Configure how many charts the \"Local Playlists\" section shows on the home page;\n- The home page shows a separate section per selected chart."
+      "documentation": "Fetches Kugou top charts via go-music-dl and syncs them into the local library. Multi-select charts, fingerprint-based dedup, unmatched tracks backfilled by backend auto-match through gmdl. Shown in the \"Local Playlists\" section on the home page."
     }
   }
 }

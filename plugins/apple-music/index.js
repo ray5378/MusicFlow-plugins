@@ -38,11 +38,11 @@ globalThis.__mfPlugin = {
   manifest: {
     id: "apple-music",
     name: "Apple Music 榜单",
-    version: "1.0.5",
+    version: "1.1.0",
     type: "recommender",
     schedules: true,
     description:
-      "抓取 Apple Music 中国区官方榜单并同步到本地库：每日热门歌曲（charts API）、每周热门 100 首（大陆/全球/香港/韩/日/美，官方歌单 ID 永久固定）、城市 Top 25（上海/北京/成都/广州/武汉）、热门歌单排行（官方 RSS 每日动态排名）。歌曲自带标题/歌手/专辑/时长，门禁四维核实有料可核。首页以「本地歌单」分区直接展示已入库榜单，无需导入即可播放。同时支持搜索 Apple Music 官方歌单与歌曲：歌单页/歌曲页「聚合」搜索或单独搜索并导入，歌曲搜索同时作为歌单导入门禁的同平台核实源。Apple 无全曲直链（仅 30s 试听），落库为空直链 web 行，首播自动换源出流。",
+      "抓取 Apple Music 官方榜单并同步到本地库，支持「直连」与「go-music-dl」两个榜单来源：直连来源含每日热门歌曲（charts API）、每周热门 100 首（大陆/全球/香港/韩/日/美，官方歌单 ID 永久固定）、城市 Top 25、热门歌单排行（官方 RSS 每日动态排名）；gmdl 来源含中国内地/中国香港/中国台湾/美国/日本/韩国/英国/新加坡 8 个地区 Top 100（经 go-music-dl 拉取）。歌曲自带标题/歌手/专辑/时长，门禁四维核实有料可核。首页以「本地歌单」分区直接展示已入库榜单，无需导入即可播放。同时支持搜索 Apple Music 官方歌单与歌曲：歌单页/歌曲页「聚合」搜索或单独搜索并导入，歌曲搜索同时作为歌单导入门禁的同平台核实源。",
     capabilities: ["localPlatformRecommend", "playlistSearch", "playlistSongs", "search", "songSearch"],
     platforms: ["apple"],
     platformLabels: { apple: "Apple Music" },
@@ -56,6 +56,15 @@ globalThis.__mfPlugin = {
     downloadUrl:
       "https://github.com/ray5378/MusicFlow-plugins/releases/download/apple-music-v1.0.4/apple-music.tar.gz",
     configSchema: [
+      {
+        key: "baseUrl",
+        label: "go-music-dl 服务地址",
+        group: "backend",
+        type: "url",
+        required: true,
+        default: "http://192.168.10.240:18180",
+        help: "go-music-dl 网页服务地址（gmdl 榜单数据取链共用），如 http://192.168.1.10:18180",
+      },
       {
         key: "chartIds",
         label: "选择榜单（可多选）",
@@ -78,9 +87,17 @@ globalThis.__mfPlugin = {
           { value: "hot-mandopop", label: "热播金曲·国语流行" },
           { value: "alist-mandopop", label: "A-List·国语流行" },
           { value: "hot-playlists-top10", label: "热门歌单排行 TopN（每日动态）" },
+          { value: "most-played:songs:cn", label: "gmdl·中国内地 Top 100" },
+          { value: "most-played:songs:hk", label: "gmdl·中国香港 Top 100" },
+          { value: "most-played:songs:tw", label: "gmdl·中国台湾 Top 100" },
+          { value: "most-played:songs:us", label: "gmdl·美国 Top 100" },
+          { value: "most-played:songs:jp", label: "gmdl·日本 Top 100" },
+          { value: "most-played:songs:kr", label: "gmdl·韩国 Top 100" },
+          { value: "most-played:songs:gb", label: "gmdl·英国 Top 100" },
+          { value: "most-played:songs:sg", label: "gmdl·新加坡 Top 100" },
         ],
         default: ["daily-songs"],
-        help: "选择要同步的 Apple Music 官方榜单/歌单，可以多选。每周热门/城市榜/固定歌单的 pl. ID 由 Apple 官方长期维护，内容自动更新。",
+        help: "选择要同步的榜单，可以多选。直连榜单（每周热门/城市榜/固定歌单/热门歌单排行）由 Apple 官方接口/歌单 ID 直接拉取；gmdl 榜单（8 个地区 Top 100）经 go-music-dl 拉取。",
       },
       {
         key: "hotPlaylistCount",
@@ -117,23 +134,24 @@ globalThis.__mfPlugin = {
       },
     ],
     documentation:
-      "### 功能介绍\n自动抓取 Apple Music 中国区官方榜单并同步到本地音乐库，支持多选榜单，在首页「本地歌单」分区展示（直连本地库播放，无需导入）。榜单构成：每日热门歌曲（charts API）、每周热门 100 首、城市 Top 25（官方编辑歌单，ID 永久固定）、热门歌单排行（官方 RSS 每日动态排名）。\n\n### 歌单/歌曲搜索\n与 go-music-dl 一致：歌单页搜索模式下既参与「聚合」搜索，也可单独选择本插件搜索 Apple Music 官方歌单；点开歌单可预览/直接播放或「加入库」（导入歌曲经导入门禁交叉核实）。歌曲搜索同时作为门禁的同平台核实源。\n\n### 直链说明\nApple 仅提供 30 秒试听，无全曲直链：入库为空直链 web 行，首播由核心换源兜底自动出流（与华为音乐榜单同款形态）。\n\n### 配置说明\n- 选择要同步的榜单，可以多选；\n- 「热门歌单排行 TopN」控制每日动态同步榜单前几名官方歌单；\n- 配置首页「本地歌单」展示的榜单数量；\n- 「歌单筛选平台」控制歌单页「筛选歌单」下拉是否显示 Apple Music。",
+      "### 功能介绍\n抓取 Apple Music 官方榜单并同步到本地音乐库，支持「直连」与「go-music-dl」两个榜单来源，可多选，在首页「本地歌单」分区展示（直连本地库播放，无需导入）。直连来源：每日热门歌曲（charts API）、每周热门 100 首（大陆/全球/香港/韩/日/美，官方歌单 ID 永久固定）、城市 Top 25、热门歌单排行（官方 RSS 每日动态排名）。gmdl 来源：中国内地/中国香港/中国台湾/美国/日本/韩国/英国/新加坡 8 个地区 Top 100。\n\n### 歌单/歌曲搜索\n保留 Apple Music 官方歌单与歌曲搜索：歌单页搜索模式下既参与「聚合」搜索，也可单独选择本插件搜索；歌曲搜索同时作为歌单导入门禁的同平台核实源。\n\n### 配置说明\n- 填写 go-music-dl 服务地址（gmdl 榜单来源用）；\n- 选择要同步的榜单（直连榜单 + gmdl 地区榜，可多选）；\n- 「热门歌单排行 TopN」控制每日动态同步榜单前几名官方歌单；\n- 配置首页「本地歌单」展示的榜单数量；\n- 「歌单筛选平台」控制歌单页「筛选歌单」下拉是否显示 Apple Music。",
 
     i18n: {
       "en": {
         "name": "Apple Music Charts",
-        "description": "Fetches Apple Music (China storefront) official charts into the local library: Daily Top Songs (charts API), Weekly Hot 100 (Mainland/Global/HK/KR/JP/US, permanent official playlist IDs), City Top 25 (Shanghai/Beijing/Chengdu/Guangzhou/Wuhan), and the Hot Playlists ranking (official RSS, updated daily). Songs carry title/artist/album/duration for full import-gate verification. Charts are shown directly in the \"Local Playlists\" section on the home page, ready to play without import. Also searches Apple Music official playlists and songs: joins the \"aggregate\" search modes or can be selected standalone; song search doubles as the same-catalog verification source for the import gate. Apple offers no full-track links (30s previews only), so songs are stored as empty-URL web rows and resolved via the source-fallback on first play.",
+        "description": "Fetches Apple Music official charts into the local library from two sources: direct (Daily Top Songs via charts API, Weekly Hot 100 official playlists, City Top 25, Hot Playlists RSS ranking) and go-music-dl (8 regions Top 100). Charts are shown in the \"Local Playlists\" section on the home page. Also searches Apple Music official playlists and songs; song search doubles as the same-catalog verification source for the import gate.",
         "groups": {
+          "backend": "Backend",
           "recommend": "Recommend",
           "schedule": "Scheduling",
           "frontend": "Frontend"
         },
         "fields": {
+          "baseUrl": { "label": "go-music-dl service URL", "help": "URL of the go-music-dl web service (gmdl chart source), e.g. http://192.168.1.10:18180" },
           "chartIds": {
             "label": "Select charts (multi-select)",
-            "help": "Select which Apple Music official charts/playlists to sync (multi-select). Weekly/City/fixed playlists use permanent official pl. IDs maintained by Apple.",
-            "options": {
-              "daily-songs": "Daily Top Songs",
+            "help": "Select which Apple Music charts to sync (multi-select): direct charts (weekly/city/fixed playlists/hot ranking) plus go-music-dl 8-region Top 100 charts.",
+            "options": { "daily-songs": "Daily Top Songs",
               "weekly-cn": "Weekly Hot 100 · Mainland China",
               "weekly-global": "Weekly Hot 100 · Global",
               "weekly-hk": "Weekly Hot 100 · Hong Kong, China",
@@ -148,8 +166,7 @@ globalThis.__mfPlugin = {
               "hot-today": "Today's Hits (official playlist)",
               "hot-mandopop": "Hot Tracks: Mandopop",
               "alist-mandopop": "A-List: Mandopop",
-              "hot-playlists-top10": "Hot Playlists Top N (daily)"
-            }
+              "hot-playlists-top10": "Hot Playlists Top N (daily)", "most-played:songs:cn": "gmdl·中国内地 Top 100", "most-played:songs:hk": "gmdl·中国香港 Top 100", "most-played:songs:tw": "gmdl·中国台湾 Top 100", "most-played:songs:us": "gmdl·美国 Top 100", "most-played:songs:jp": "gmdl·日本 Top 100", "most-played:songs:kr": "gmdl·韩国 Top 100", "most-played:songs:gb": "gmdl·英国 Top 100", "most-played:songs:sg": "gmdl·新加坡 Top 100" }
           },
           "hotPlaylistCount": {
             "label": "Hot Playlists Top N",
@@ -183,7 +200,7 @@ globalThis.__mfPlugin = {
             "help": "Off (default): this plugin's scheduled/batch jobs always run serially in the global queue; On: allowed to run in parallel with other plugins that enable this switch (uses more CPU but is faster)."
           }
         },
-        "documentation": "### Features\nAutomatically fetches Apple Music (China) official charts and syncs them into the local music library. Supports multi-selecting charts; charts are shown in the \"Local Playlists\" section on the home page (played straight from the local library, no import needed). Chart set: Daily Top Songs (charts API), Weekly Hot 100, City Top 25 (permanent official playlist IDs), Hot Playlists ranking (official RSS, daily).\n\n### Playlist & song search\nLike go-music-dl: joins the \"aggregate\" search modes and can be selected standalone. Open a playlist to preview/play directly or import it into the library; imported songs are cross-verified against Apple Music's own catalog via the import gate (search capability).\n\n### Direct links\nApple provides 30-second previews only — songs are stored as empty-URL web rows and resolved via the core source-fallback on first play (same shape as Huawei Music Charts).\n\n### Configuration\n- Select the charts to sync (multi-select);\n- \"Hot Playlists Top N\" controls how many top-ranked official playlists are synced daily;\n- Configure how many charts the \"Local Playlists\" section shows on the home page;\n- \"Playlist filter platforms\" controls whether Apple Music appears in the playlist page filter dropdown."
+        "documentation": "### Features\nFetches Apple Music official charts into the local music library from two sources: direct (Daily Top Songs via charts API, Weekly Hot 100 official playlists, City Top 25, Hot Playlists RSS ranking) and go-music-dl (8 regions Top 100). Charts are shown in the \"Local Playlists\" section on the home page.\n\n### Playlist & song search\nApple Music official playlist/song search is preserved: joins the \"aggregate\" search modes and can be selected standalone; song search doubles as the import-gate verification source.\n\n### Configuration\n- Fill in the go-music-dl service URL (for the gmdl chart source);\n- Select charts to sync (direct + gmdl 8-region Top 100, multi-select);\n- \"Hot Playlists Top N\" controls how many top-ranked official playlists are synced daily;\n- Configure how many charts the \"Local Playlists\" section shows;\n- \"Playlist filter platforms\" controls whether Apple Music appears in the playlist filter dropdown."
       }
     },
   },
@@ -196,6 +213,45 @@ globalThis.__mfPlugin = {
     var PLAYLIST_PREFIX = "pl-apple-music-";
     var HOT_PREFIX = "pl-apple-music-hot-";
     var UA = "Mozilla/5.0 (compatible; MusicFlow/1.0)";
+
+    // ============ gmdl 榜单数据源（直连榜单与 search/playlist 能力保持原样） ============
+    function baseOf(config) {
+      return String((config && config.baseUrl) || "http://192.168.10.240:18180").replace(/\/+$/, "");
+    }
+    function decodeEntities(s) {
+      return String(s == null ? "" : s)
+        .replace(/&#34;/g, '"').replace(/&#39;/g, "'").replace(/&quot;/g, '"')
+        .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+        .replace(/&#(\d+);/g, function (_, d) { try { return String.fromCharCode(parseInt(d, 10)); } catch (e) { return _; } });
+    }
+    function attr(tag, name) {
+      var m = new RegExp('\\b' + name + '="([^"]*)"').exec(tag);
+      return m ? decodeEntities(m[1]) : "";
+    }
+    /** /music/toplist_songs 的 song-card → processItems 需要的 items 形态 */
+    function parseGmdlCards(html) {
+      var out = [];
+      var re = /<li\s+class="song-card"([\s\S]*?)>/g;
+      var m;
+      while ((m = re.exec(html)) !== null) {
+        var name = attr(m[1], "data-name");
+        if (!name) continue;
+        out.push({
+          id: attr(m[1], "data-id"),
+          title: name,
+          artist: attr(m[1], "data-artist"),
+          album: attr(m[1], "data-album"),
+          durationSec: parseInt(attr(m[1], "data-duration"), 10) || 0,
+          cover: attr(m[1], "data-cover")
+        });
+      }
+      return out;
+    }
+    /** gmdl 榜 ID 含冒号(most-played:songs:cn)，本地歌单 ID 规范化为 '-' */
+    function chartPlId(cid) {
+      return PLAYLIST_PREFIX + String(cid).replace(/:/g, "-");
+    }
+
 
     // ==================== 榜单目录 ====================
     // kind: chart=charts API 每日榜 | playlist=固定 pl. ID 官方歌单 | hot=RSS 动态热门歌单排行
@@ -216,6 +272,15 @@ globalThis.__mfPlugin = {
       "hot-mandopop": { name: "热播金曲·国语流行", kind: "playlist", plId: "pl.6d8228f57b864a4296dc02d9761a0d9b" },
       "alist-mandopop": { name: "A-List·国语流行", kind: "playlist", plId: "pl.beb783da7712481fbeed35be144bd48c" },
       "hot-playlists-top10": { name: "热门歌单排行", kind: "hot" },
+      // gmdl 来源：8 个地区 Top 100（kind "gmdl" 走 go-music-dl 抓榜）
+      "most-played:songs:cn": { name: "中国内地", kind: "gmdl" },
+      "most-played:songs:hk": { name: "中国香港", kind: "gmdl" },
+      "most-played:songs:tw": { name: "中国台湾", kind: "gmdl" },
+      "most-played:songs:us": { name: "美国", kind: "gmdl" },
+      "most-played:songs:jp": { name: "日本", kind: "gmdl" },
+      "most-played:songs:kr": { name: "韩国", kind: "gmdl" },
+      "most-played:songs:gb": { name: "英国", kind: "gmdl" },
+      "most-played:songs:sg": { name: "新加坡", kind: "gmdl" },
     };
 
     // 固定榜单 plId 反查表:热门排行(RSS)命中的官方歌单若与固定榜单是同一个
@@ -418,6 +483,7 @@ globalThis.__mfPlugin = {
           artist: artist, title: title,
           album: album || "",
           duration: durationSec > 0 ? Math.round(durationSec) : 0,
+          sourceId: "go-music-dl",
         });
         return res && res.songId ? res.songId : null;
       } catch (e) { return null; }
@@ -608,7 +674,8 @@ globalThis.__mfPlugin = {
         }
         try {
           var getOne = host.playlists.getMeta || host.playlists.get;
-          var p = await getOne(PLAYLIST_PREFIX + cid);
+          var localPlId = meta.kind === "gmdl" ? chartPlId(cid) : (PLAYLIST_PREFIX + cid);
+          var p = await getOne(localPlId);
           if (!p) continue; // 未同步入库 → 不在本地分区展示
           playlists.push({
             id: p.id,
@@ -654,6 +721,33 @@ globalThis.__mfPlugin = {
         var meta = CHARTS[cid];
         if (!meta) { host.log("Apple Music 未知榜单 " + cid + ",跳过"); continue; }
         try {
+          if (meta.kind === "gmdl") {
+            taskCount++;
+            try {
+              var qs = new URLSearchParams({ source: SOURCE, toplist_id: cid });
+              var ghtml = await fetchText(baseOf(config) + "/music/toplist_songs?" + qs.toString(), { "User-Agent": UA });
+              var gitems = parseGmdlCards(ghtml);
+              if (!gitems.length) throw new Error("gmdl Apple Music " + meta.name + " 榜单无歌曲(可能不支持或接口变更)");
+              var gresult = await processItems(gitems, cache);
+              host.log("Apple Music " + meta.name + " 同步获取 " + gresult.entries.length + " 首(本地匹配 " + gresult.matched + " 首, 在线补全 " + gresult.online + " 首, 待补全 " + gresult.external + " 首)");
+              await host.playlists.upsert(chartPlId(cid), {
+                name: "Apple Music·" + meta.name,
+                description: "Apple Music 排行榜 - " + meta.name + "，每日自动同步（gmdl）",
+                entries: gresult.entries,
+                sourcePlatform: SOURCE,
+                sourceUrl: "gmdl://chart/apple/" + cid,
+                matchProvider: "go-music-dl",
+              });
+              totalEntries += gresult.entries.length;
+              totalMatched += gresult.matched;
+              totalOnline += gresult.online;
+              totalExternal += gresult.external;
+              successCount++;
+            } catch (ge) {
+              host.log("Apple Music " + (meta.name || cid) + " 同步失败: " + (ge.message || ge));
+            }
+            continue;
+          }
           if (meta.kind === "hot") {
             // 动态热门歌单排行:RSS 取前 N 个官方歌单,逐一拉曲同步(排行位次=稳定歌单 id)
             var n = Math.min(Math.max(parseInt(config.hotPlaylistCount, 10) || 10, 1), 30);
@@ -679,6 +773,7 @@ globalThis.__mfPlugin = {
                   coverUrl: artworkUrlOf(hp.artwork, 600),
                   sourcePlatform: SOURCE,
                   sourceUrl: "https://music.apple.com/cn/playlist/" + hp.plId,
+                  matchProvider: "go-music-dl",
                 });
                 if (mappedCid) syncedCids[mappedCid] = true;
                 totalEntries += processed.entries.length;
@@ -706,6 +801,7 @@ globalThis.__mfPlugin = {
             coverUrl: coverUrl,
             sourcePlatform: SOURCE,
             sourceUrl: meta.kind === "playlist" ? ("https://music.apple.com/cn/playlist/" + meta.plId) : "https://music.apple.com/cn/new/top-charts",
+            matchProvider: "go-music-dl",
           });
           syncedCids[cid] = true;
           totalEntries += result.entries.length;

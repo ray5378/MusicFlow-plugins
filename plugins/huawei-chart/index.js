@@ -20,7 +20,7 @@ globalThis.__mfPlugin = {
   manifest: {
     id: "huawei-chart",
     name: "华为音乐榜单",
-    version: "1.2.1",
+    version: "1.2.2",
     type: "recommender",
     schedules: true,
     description:
@@ -314,6 +314,7 @@ globalThis.__mfPlugin = {
           artist: artist, title: title,
           album: album || "",
           duration: durationMs > 0 ? Math.round(durationMs / 1000) : 0,
+          sourceId: "go-music-dl",
         });
         return res && res.songId ? res.songId : null;
       } catch (e) { return null; }
@@ -560,6 +561,7 @@ globalThis.__mfPlugin = {
               name: "华为音乐·" + result.chartName,
               description: "华为音乐官方榜单 - " + result.chartName + "，每日自动同步",
               entries: result.entries,
+              matchProvider: "go-music-dl",
               sourcePlatform: "huawei",
               sourceUrl: H5_HOME,
             });

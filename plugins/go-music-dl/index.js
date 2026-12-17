@@ -15,20 +15,10 @@
 //    - 权限:只有 manifest.permissions 声明的能力(此处 net)可用。
 // ============================================================================
 
-// 「关闭首页推荐」哨兵值:configSchema 里「首页推荐平台」(recommendPlatforms)下拉的第一项。
-// 与任何真实平台 id 都不冲突;勾选后本插件退出首页「平台精选」(见 recommend())。
-const RECOMMEND_OFF = "__off__";
-/** 仅当配置数组显式含 RECOMMEND_OFF 才算关闭;
- *  未配置 / 空数组 / 非数组一律视为「未关闭」(保持历史语义:不过滤 = 全平台)。 */
-function isRecommendOff(config) {
-  const v = config && config.recommendPlatforms;
-  return Array.isArray(v) && v.indexOf(RECOMMEND_OFF) !== -1;
-}
-
 globalThis.__mfPlugin = { manifest: {
     id: "go-music-dl",
     name: "go-music-dl 全网聚合",
-    version: "1.7.1",
+    version: "1.8.0",
     type: "source",
     schedules: true,
     description:
@@ -38,7 +28,6 @@ globalThis.__mfPlugin = { manifest: {
       "playlistSearch",
       "songSearch",
       "albumSearch",
-      "recommend",
       "playlistSongs",
       "stream",
       "webRotation",
@@ -50,10 +39,6 @@ globalThis.__mfPlugin = { manifest: {
       "netease", "qq", "kugou", "kuwo", "migu", "qianqian",
       "soda", "fivesing", "jamendo", "joox", "bilibili", "apple",
     ],
-    recommendPrefix: "gmdl://recommend/",
-    // 关闭首页推荐判定:核心 GET /v1/recommend 命中该声明时同步返回
-    // { channels: [], disabled: true }(不进入 pending 轮询,不显示「后台准备中」占位)。
-    recommendDisabledWhen: { key: "recommendPlatforms", values: ["__off__"] },
     platformLabels: {
       netease: "网易云", qq: "QQ 音乐", kugou: "酷狗", kuwo: "酷我",
       migu: "咪咕", qianqian: "千千", soda: "汽水", fivesing: "5sing",
@@ -66,8 +51,7 @@ globalThis.__mfPlugin = { manifest: {
     // runDailyJob:全量同步私人歌单(上限 10 分钟,配合窗口并行拉取);playlistSongs:浏览远程歌单(60s);
     // v1.6.7 起歌单/专辑搜索与歌曲搜索同走 pickSearchSources(≤5),不再是全部平台;
     // searchPlaylists:歌单搜索(30s 兜底);searchAlbums:专辑搜索(30s);searchSongs:歌曲搜索 15s。
-    // recommend:首页「平台精选」实时拉取 + 酷狗预热重试,默认定 15s 不够,给 60s 兜底。
-    longRunning: { runDailyJob: 600000, playlistSongs: 60000, searchPlaylists: 30000, searchAlbums: 30000, searchSongs: 15000, recommend: 60000 },
+    longRunning: { runDailyJob: 600000, playlistSongs: 60000, searchPlaylists: 30000, searchAlbums: 30000, searchSongs: 15000 },
     permissions: ["net", "storage", "songs:read", "songs:write", "playlists:read", "playlists:write"],
     author: "ray5378",
     homepage: "https://github.com/ray5378/MusicFlow-plugins",
@@ -96,23 +80,6 @@ globalThis.__mfPlugin = { manifest: {
         { label: "定期清理", value: "rotate" },
       ] },
       { key: "webSongsRetentionDays", label: "保留天数", group: "backend", type: "number", help: "超过该天数且不再被任何歌单/收藏引用的在线歌曲会被自动清理(含封面);仍在歌单或收藏中的不受影响。保留 0 天 = 下架即清。" },
-      { key: "recommendPlatforms", label: "首页推荐平台", group: "recommend", type: "multiselect", help: "选择在首页「平台精选」中显示哪些平台的歌单,未选中的平台不会出现在首页。一项都不选 = 显示全部平台。**勾选第一项「关闭首页推荐」即让本插件完全不参与首页推荐**(不再请求上游服务,首页不再出现本插件的推荐分区);该项优先级最高,勾了它其它平台勾选项都不再生效。", options: [
-        { value: "__off__", label: "关闭首页推荐" },
-        { value: "netease", label: "网易云" },
-        { value: "qq", label: "QQ 音乐" },
-        { value: "kugou", label: "酷狗" },
-        { value: "kuwo", label: "酷我" },
-        { value: "migu", label: "咪咕" },
-        { value: "qianqian", label: "千千" },
-        { value: "soda", label: "汽水" },
-        { value: "fivesing", label: "5sing" },
-        { value: "jamendo", label: "Jamendo" },
-        { value: "joox", label: "JOOX" },
-        { value: "bilibili", label: "Bilibili" },
-        { value: "apple", label: "Apple Music" },
-      ] },
-      { key: "homeCount", label: "平台首页歌单数", group: "recommend", type: "number", help: "首页「平台精选」每个平台展示的歌单数量(1~50,默认 6)。所有平台取同一个值。" },
-      { key: "sortOrder", label: "首页显示顺序", group: "recommend", type: "number", default: 10, help: "go-music-dl 本身在首页的显示顺序,数值越小越靠前。其他推荐歌单插件(QQ/酷狗/网易云榜单)各自有自己的排序值(1~100,默认 10)。排序由后端统一聚合处理,不再依赖 go-music-dl 内部合并。" },
       { key: "keywords", label: "搜索关键词", group: "keyword", type: "text", default: "抖音\n热门\n民谣\n经典", help: "每行一个关键词,插件每天自动搜索所有平台匹配的歌单并入库,已入库的自动跳过,不会重复导入" },
       { key: "keywordSearchPlatforms", label: "关键词搜索选择平台", group: "keyword", type: "multiselect", help: "选择「搜索关键词」功能搜索哪些平台的歌单,未选中的平台不会被搜索。留空则跟随「搜索平台」配置(默认国内 4 平台)。", options: [
         { value: "netease", label: "网易云" },
@@ -165,7 +132,6 @@ globalThis.__mfPlugin = { manifest: {
       "apple": "Apple Music"
     },
     "groups": {
-      "recommend": "Recommend",
       "schedule": "Scheduling",
       "backend": "Backend",
       "keyword": "Keyword Search",
@@ -216,41 +182,6 @@ globalThis.__mfPlugin = { manifest: {
       "webSongsRetentionDays": {
         "label": "Retention days",
         "help": "Online songs (and their covers) older than this many days that are no longer referenced by any playlist/favorite are auto-cleaned; those still in playlists or favorites are unaffected. 0 days = remove as soon as taken offline."
-      },
-      "recommendPlatforms": {
-        "label": "Home recommend platforms",
-        "help": "Choose which platform playlists appear in the \"Platform Picks\" section on the home page; unselected platforms will not appear. Selecting nothing shows all platforms. The first option, \"Disable home recommendations\", takes the plugin out of the home page entirely (no upstream request is made) and overrides any platform selection.",
-        "options": {
-          "__off__": "Disable home recommendations",
-          "netease": "Netease Cloud Music",
-          "qq": "QQ Music",
-          "kugou": "Kugou",
-          "kuwo": "Kuwo",
-          "migu": "Migu",
-          "qianqian": "Qianqian",
-          "soda": "Soda",
-          "fivesing": "5sing",
-          "jamendo": "Jamendo",
-          "joox": "JOOX",
-          "bilibili": "Bilibili",
-          "apple": "Apple Music"
-        }
-      },
-      "homeCount": {
-        "label": "Platform home playlists",
-        "help": "Number of playlists shown per platform in the \"Platform Picks\" section on the home page (1~50, default 6). The same value is used for all platforms."
-      },
-      "includeRecommendPlaylists": {
-        "label": "Include other recommended playlists",
-        "help": "When on, the \"Platform Picks\" section on the home page also includes content from other recommend playlist plugins (e.g. QQ/Kugou/Netease charts)."
-      },
-      "sortOrder": {
-        "label": "Home display order",
-        "help": "go-music-dl display order on the home page; lower value sorts first. Other recommend playlist plugins (QQ/Kugou/Netease charts) have their own sort value (1~100, default 10)."
-      },
-      "sortBySortOrder": {
-        "label": "Sort by sort order",
-        "help": "When on, all platform sections are arranged by each plugin configured \"Home display order\"; when off, they are arranged by plugin registration order."
       },
       "keywords": {
         "label": "Search keywords",
@@ -448,52 +379,6 @@ globalThis.__mfPlugin = { manifest: {
         });
       }
       return songs;
-    }
-
-    /** 解析 /music/recommend 里的平台分类 tab 与歌单卡片。 */
-    function parseRecommendPlaylists(html) {
-      const channels = [];
-      const tabRe = /<button[^>]*class="category-source-tab[^"]*"[^>]*data-target="([^"]*recommend-([a-z]+))"[^>]*>([\s\S]*?)<\/button>/g;
-      let tm;
-      while ((tm = tabRe.exec(html)) !== null) {
-        const source = tm[2].toLowerCase();
-        const inner = tm[3];
-        const nameM = /category-source-tab-name"[^>]*>\s*([^<]+?)\s*</.exec(inner);
-        const countM = /category-source-tab-count"[^>]*>\s*(\d+)\s*</.exec(inner);
-        channels.push({
-          source,
-          name: decodeUnicode(nameM ? decodeAttr(nameM[1]) : source),
-          count: countM ? parseInt(countM[1], 10) || 0 : 0,
-          playlists: [],
-        });
-      }
-      const cardRe = /<div\s+class="playlist-card"[^>]*onclick="navigateTo\(\s*['"](.*?)['"]\s*\)"/g;
-      let cm;
-      while ((cm = cardRe.exec(html)) !== null) {
-        let path = decodeAttr(cm[1]).replace(/\\\//g, "/").replace(/\\u0026/gi, "&");
-        if (!path.startsWith("/music/playlist")) continue;
-        const p = path.split("?")[1] || "";
-        if (!p) continue;
-        const params = new URLSearchParams(p);
-        const source = params.get("source") || "";
-        const id = params.get("id") || "";
-        if (!source || !id) continue;
-        const info = {
-          id,
-          source,
-          name: decodeUnicode(params.get("name") || ""),
-          creator: decodeUnicode(params.get("creator") || ""),
-          cover: decodeUnicode(params.get("cover") || ""),
-          trackCount: decodeUnicode(params.get("track_count") || ""),
-          link: params.get("link") || "",
-        };
-        const ch =
-          channels.find((c) => c.source === source) ||
-          channels.find((c) => c.source.toLowerCase() === source.toLowerCase());
-        if (ch) ch.playlists.push(info);
-        else channels.push({ source, name: source, count: 0, playlists: [info] });
-      }
-      return channels;
     }
 
     /** 解析「我的歌单」页面:优先按每张卡片「导入本地」按钮的 data-* 属性提取,
@@ -1059,121 +944,6 @@ globalThis.__mfPlugin = { manifest: {
         for (const s of sources) qs.append("sources", s);
         const html = await httpText(baseOf(config) + "/music/search?" + qs.toString(), 30000);
         return { albums: parseSearchAlbums(html) };
-      },
-
-      async recommend(config) {
-        // 「关闭首页推荐」(首页推荐平台下拉第一项):勾选后本插件完全退出首页
-        // 「平台精选」—— 不发上游请求、不读写快照缓存,返回 disabled 信号
-        // (核心据此返回 disabled:true,首页不显示「后台准备中」占位/错误提示)。
-        // 未配置 / 空数组保持历史语义(不过滤 = 全平台)。
-        if (isRecommendOff(config)) return { channels: [], disabled: true };
-        // ================== 首页「平台精选」数据来源 ==================
-        // 统一全平台走上游 go-music-dl /music/recommend(公开精选/榜单渠道)。
-        // 说明:上游只有网易云每次返回个性化新歌单(自动刷新);QQ/酷狗/酷我等平台
-        // 返回的是固定编辑精选/热门列表,这是上游真实数据,插件不做本地替换。
-        // 首页的动态变化由前端「本地随机歌单」分区提供(见 Web / 客户端 / HA 卡片)。
-        //
-        // 快照兜底:按平台独立更新 + 12 分钟过期。过去「全部非空才写缓存」,
-        // 一旦某平台某次空桶,旧快照被永久锁死;现在每平台带时间戳,空桶后
-        // 新数据一到就覆盖,旧快照仅临时兜底且很快过期,打破「一空桶就显示旧」。
-        const RECOMMEND_RETRIES = 2;         // 首抓 + 最多 2 次重试
-        const RECOMMEND_TIMEOUT = 20000;     // 首抓 20s
-        const RECOMMEND_RETRY_TIMEOUT = 15000; // 重试 15s(压住总墙钟,避开 60s 预算)
-        const CACHE_KEY = "gmdlRecommendChannels";
-        const SNAPSHOT_MAX_AGE_MS = 12 * 60 * 1000; // 快照兜底上限:12 分钟
-
-        // 读取上次快照,按平台缓存带时间戳;兼容旧格式(无 ts 的纯数组)。
-        let snapshot = [];
-        try {
-          const cached = await host.storage.get(CACHE_KEY);
-          if (Array.isArray(cached)) snapshot = cached;
-        } catch { /* 存储不可用则仅依赖本次实时结果 */ }
-        const now = Date.now();
-        const oldBySource = {};
-        for (const c of snapshot) {
-          if (!c || !c.source || !Array.isArray(c.playlists)) continue;
-          const age = c.ts ? now - c.ts : Infinity; // 旧格式视为立即失效
-          if (age <= SNAPSHOT_MAX_AGE_MS && c.playlists.length) oldBySource[c.source] = c.playlists;
-        }
-
-        // ---- 上游 /music/recommend 抓取(预热重试) ----
-        // 防「酷狗精选栏消失」:go-music-dl 服务端对部分平台(典型是酷狗)的推荐
-        // tab 常需「预热」几次才返回非空歌单,单次抓取常拿到空桶。这里做有界重试:
-        // 全部分区非空即停;重试后仍空的分区用「上次成功」快照兜底。预算由
-        // manifest.longRunning.recommend(60s)兜底。
-        let channels = [];
-        let upstreamError = null;
-        try {
-          for (let attempt = 0; attempt <= RECOMMEND_RETRIES; attempt++) {
-            const html = await httpText(
-              baseOf(config) + "/music/recommend",
-              attempt === 0 ? RECOMMEND_TIMEOUT : RECOMMEND_RETRY_TIMEOUT
-            );
-            channels = parseRecommendPlaylists(html);
-            // 全部分区都有歌单即视为预热完成;空数组(页面/网络异常)不再空转。
-            if (channels.length > 0 && channels.every((c) => c.playlists.length > 0)) break;
-          }
-        } catch (e) {
-          // 上游不可达:保留错误,走下方整份快照兜底,避免精选栏消失。
-          upstreamError = e;
-        }
-
-        if (upstreamError) {
-          // 网络失败 → 用未过期快照整份兜底;完全没有则返回空(后端会降级提示)。
-          if (Object.keys(oldBySource).length > 0) {
-            channels = Object.keys(oldBySource).map((src) => ({
-              source: src,
-              name: (manifest.platformLabels && manifest.platformLabels[src]) || src,
-              count: oldBySource[src].length,
-              playlists: oldBySource[src].slice(),
-            }));
-          } else {
-            channels = [];
-          }
-        } else {
-          // 兜底:仍有空分区 → 用「该平台」未过期快照补齐,避免精选栏消失。
-          for (const ch of channels) {
-            if (!ch.playlists.length && oldBySource[ch.source]) {
-              ch.playlists = oldBySource[ch.source].slice();
-              ch.count = ch.playlists.length;
-            }
-          }
-          // 按平台独立更新快照 + 时间戳:只写本次有内容的平台;空桶不阻断其它平台更新。
-          const fresh = channels
-            .filter((ch) => (ch.playlists || []).length > 0)
-            .map((ch) => ({
-              source: ch.source,
-              name: ch.name,
-              count: ch.count,
-              playlists: (ch.playlists || []).slice(),
-              ts: now,
-            }));
-          if (fresh.length > 0) {
-            try { await host.storage.set(CACHE_KEY, fresh); } catch { /* 忽略 */ }
-          }
-        }
-
-        // 按 recommendPlatforms 配置过滤首页展示的平台。
-        const recommendPlatforms = config.recommendPlatforms;
-        if (Array.isArray(recommendPlatforms) && recommendPlatforms.length > 0) {
-          channels = channels.filter((ch) => recommendPlatforms.includes(ch.source));
-        }
-
-        // 每平台歌单数由插件自身配置 homeCount 控制(默认 6,取值 1~50)。
-        // 单一全局值 → 所有平台展示同样数量,首页「平台精选」数量随配置变化。
-        const raw = parseInt(String((config && config.homeCount) != null ? config.homeCount : 6), 10);
-        const homeCount = Number.isFinite(raw) && raw > 0 ? Math.min(raw, 50) : 6;
-        for (const ch of channels) {
-          ch.playlists = ch.playlists.slice(0, homeCount);
-          ch.count = ch.playlists.length;
-          ch.sortOrder = Number(ch.sortOrder) || Number(config.sortOrder) || 10;
-        }
-
-        // 注意:合并其他推荐歌单插件 + 按 sortOrder 排序的逻辑已移至后端
-        // /v1/recommend 统一处理,不再由 go-music-dl 内部合并。这样每个插件
-        // 都是独立平等的,不依赖某个主插件聚合。
-
-        return { channels };
       },
 
       async playlistSongs(config, source, id) {

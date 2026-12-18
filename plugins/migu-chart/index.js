@@ -16,7 +16,7 @@ globalThis.__mfPlugin = {
   manifest: {
     id: "migu-chart",
     name: "咪咕音乐榜单",
-    version: "1.0.0",
+    version: "1.0.1",
     type: "recommender",
     schedules: true,
     description:
@@ -243,13 +243,15 @@ globalThis.__mfPlugin = {
       return id;
     }
 
-    async function completeOnline(title, artist, album, durationMs) {
+    async function completeOnline(title, artist, album, durationMs, remoteId) {
       try {
         var res = await host.sources.complete({
           artist: artist, title: title,
           album: album || "",
           duration: durationMs > 0 ? Math.round(durationMs / 1000) : 0,
           sourceId: "go-music-dl",
+          source: PLATFORM,
+          remoteId: remoteId ? String(remoteId) : "",
         });
         return res && res.songId ? res.songId : null;
       } catch (e) { return null; }
@@ -266,25 +268,82 @@ globalThis.__mfPlugin = {
       if (!songsArr.length) throw new Error("gmdl " + PLATFORM_CN + chartName + " 榜单无歌曲(可能不支持或接口变更)");
       var entries = [], matched = 0, online = 0, external = 0, dedup = 0;
       var fpSeen = new Set(); // 仅本榜单内去重（榜单自身若有重复条目）
+      var items = [];
       for (var i = 0; i < songsArr.length; i++) {
-        var s = songsArr[i];
-        var title = String(s.name || "").trim();
-        if (!title) continue;
-        var artist = String(s.artist || "").trim();
-        var album = String(s.album || "").trim();
-        var duration = s.duration || 0;
-        var fp = norm(title) + "|" + norm(artist) + "|" + norm(album);
+        var s0 = songsArr[i];
+        var title0 = String(s0.name || "").trim();
+        if (!title0) continue;
+        var artist0 = String(s0.artist || "").trim();
+        var album0 = String(s0.album || "").trim();
+        var fp = norm(title0) + "|" + norm(artist0) + "|" + norm(album0);
         if (fpSeen.has(fp)) { dedup++; continue; }
         fpSeen.add(fp);
-        var localId = null;
-        try { localId = await matchLocal(title, artist, album, duration, cache); } catch (e) { localId = null; }
-        if (localId) { entries.push({ songId: localId }); matched++; continue; }
+        items.push({
+          id: s0.id || "",
+          title: title0, artist: artist0, album: album0,
+          duration: s0.duration || 0,
+          extId: PLATFORM + ":" + s0.id,
+        });
+      }
+      // 上轮歌单已绑定映射(external_song_id → song_id):命中且歌曲仍存在时直接复用,
+      // 不再重新匹配/在线补全(跨轮增量;与宿主 upsert 的增量 diff 配套)。
+      var prevMap = {};
+      try {
+        if (typeof host.playlists.get === "function") {
+          var prevPl = await host.playlists.get(PLAYLIST_PREFIX + chartId);
+          var prevEntries = prevPl && prevPl.entries;
+          if (Array.isArray(prevEntries)) {
+            for (var j = 0; j < prevEntries.length; j++) {
+              var pe = prevEntries[j];
+              var pExt = pe.external_song_id || pe.externalSongId;
+              var pSid = pe.song_id || pe.songId;
+              if (pExt && pSid) prevMap[String(pExt)] = String(pSid);
+            }
+          }
+        }
+      } catch (e) { prevMap = {}; }
+      // 批量库内匹配(一次宿主调用,替代逐首 matchLocal 跨 VM 往返);旧宿主无 match 时回退逐首。
+      var batchHits = null;
+      if (items.length && host.songs && typeof host.songs.match === "function") {
+        try {
+          var hr = await host.songs.match(items.map(function (it) {
+            return { title: it.title, artist: it.artist, album: it.album, duration: it.duration > 0 ? Math.round(it.duration / 1000) : 0 };
+          }));
+          if (Array.isArray(hr) && hr.length === items.length) batchHits = hr;
+        } catch (e) { batchHits = null; }
+      }
+      for (var k = 0; k < items.length; k++) {
+        var it = items[k];
+        var localId = batchHits ? batchHits[k] : null;
+        if (!localId && !batchHits) {
+          try { localId = await matchLocal(it.title, it.artist, it.album, it.duration, cache); } catch (e) { localId = null; }
+        }
+        if (!localId && prevMap[it.extId] && host.songs && typeof host.songs.getById === "function") {
+          try {
+            var bound = prevMap[it.extId];
+            var ex = await host.songs.getById(bound);
+            if (ex && ex.id) localId = bound;
+          } catch (e) { /* 绑定失效则回退在线补全 */ }
+        }
+        if (localId) {
+          entries.push({
+            songId: localId, externalSongId: it.extId,
+            externalTitle: it.title, externalArtist: it.artist, externalAlbum: it.album, externalDuration: it.duration,
+          });
+          matched++; continue;
+        }
         var completedId = null;
-        try { completedId = await completeOnline(title, artist, album, duration); } catch (e) { completedId = null; }
-        if (completedId) { entries.push({ songId: completedId }); online++; continue; }
+        try { completedId = await completeOnline(it.title, it.artist, it.album, it.duration, it.id); } catch (e) { completedId = null; }
+        if (completedId) {
+          entries.push({
+            songId: completedId, externalSongId: it.extId,
+            externalTitle: it.title, externalArtist: it.artist, externalAlbum: it.album, externalDuration: it.duration,
+          });
+          online++; continue;
+        }
         entries.push({
-          externalSongId: PLATFORM + ":" + s.id,
-          externalTitle: title, externalArtist: artist, externalAlbum: album, externalDuration: duration,
+          externalSongId: it.extId,
+          externalTitle: it.title, externalArtist: it.artist, externalAlbum: it.album, externalDuration: it.duration,
         });
         external++;
       }
@@ -343,6 +402,7 @@ globalThis.__mfPlugin = {
               matchProvider: "go-music-dl",
               sourcePlatform: PLATFORM,
               sourceUrl: "gmdl://chart/" + PLATFORM + "/" + cid,
+              skipAutoMatch: true,
             });
             totalEntries += result.entries.length;
             totalMatched += result.matched;

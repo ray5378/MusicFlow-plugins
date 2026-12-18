@@ -1512,12 +1512,16 @@ function MatchPipeline(host, cfg) {
             return;
           }
           // 第3级:跨插件在线源(强制透传 album+duration,gate-check 硬卡)。
+          // 透传平台+平台歌曲 id:宿主先按指纹直查库内已有行(命中不搜索),
+          // 未命中搜索失败的条目会记负缓存,下一轮直接跳过重复在线搜索。
           var cands = new Normalizer(cfg).buildBatch([row])[0];
           return host.sources.complete({
             artist: cands.artist,
             title: cands.title,
             album: cands.album || "",
-            duration: row.durationSec > 0 ? Math.round(row.durationSec) : 0
+            duration: row.durationSec > 0 ? Math.round(row.durationSec) : 0,
+            source: row.platform,
+            remoteId: row.platformId != null ? String(row.platformId) : ""
           }).then(function (res) {
             if (res && res.songId) {
               results.push({ row: row, level: "online", songId: res.songId, song: null, sourceType: "plugin", score: 0 });
@@ -1543,24 +1547,27 @@ function PlaylistWriter(host) {
     return PLATFORMS[platform].todayId;
   };
 
-  /** entry 构造严格互斥:命中 → {songId};未命中 → external* 全套(wy:/qq: 前缀)。 */
+  /** entry 构造:命中 → {songId + 平台 id/外部元数据};未命中 → external* 全套(wy:/qq: 前缀)。
+   *  命中条目也携带 externalSongId/外部元数据:宿主增量 upsert 可按 external_song_id
+   *  复用旧行,历史并集去重也以平台 id 为键(同一首昨天未命中/今天命中不会重复)。 */
   this.buildEntry = function (result) {
     var row = result.row;
-    if (result.songId) {
-      return { songId: result.songId };
-    }
     var def = PLATFORMS[row.platform] || {};
     var ext = String(row.platformId == null ? "" : row.platformId);
-    return {
+    var meta = {
       externalSongId: (def.extPrefix || row.platform) + ":" + ext,
       externalTitle: row.title || "",
       externalArtist: row.artist || "",
       externalAlbum: row.album || "",
       externalDuration: row.durationSec > 0 ? Math.round(row.durationSec) : 0
     };
+    if (result.songId) {
+      return { songId: result.songId, ...meta };
+    }
+    return meta;
   };
 
-  this.writeDaily = function (platform, results, dateStr) {
+  this.writeDaily = function (platform, results, dateStr, l2Enabled) {
     var def = PLATFORMS[platform];
     var entries = [];
     var firstHit = null;
@@ -1579,7 +1586,10 @@ function PlaylistWriter(host) {
       description: "由 daily-rec-platform 插件从 " + def.label + "「每日推荐」生成(命中条目已匹配本地库;未命中为外部占位,由后端 auto-match 兜底)。",
       sourcePlatform: platform,
       sourceUrl: def.homeUrl,
-      entries: entries
+      entries: entries,
+      // l2 开启时插件已对未命中项做过在线补全(含负缓存),无需宿主 upsert 后
+      // 再自动触发一轮同源搜索;l2 关闭时保持原行为(后台 auto-match 兜底)。
+      skipAutoMatch: !!l2Enabled
     }).then(function () {
       var jobs = [];
       if (firstHit !== null && typeof host.playlists.updateCover === "function") {
@@ -1606,7 +1616,10 @@ function HistoryRoller(host) {
   };
 
   function entryKey(e) {
-    return e.songId ? "s:" + e.songId : "e:" + e.externalSongId;
+    // 平台 id 优先:同一首在不同日期可能是「占位」或「已匹配」,按平台 id 归并去重,
+    // 新→旧扫描时保留最新一天的可播条目。无平台 id 时才回退 songId。
+    if (e.externalSongId) return "e:" + e.externalSongId;
+    return e.songId ? "s:" + e.songId : "";
   }
 
   /** 最近 lastNDays 天快照并集去重(新→旧);不靠猜:只读快照。 */
@@ -1637,7 +1650,7 @@ function HistoryRoller(host) {
    *  v1.1.0 固定 id 化:「每日歌单」改为固定 id 每日 UPDATE,不再有昨日 dated 歌单可删;
    *  prev:<platform> 指针退役——首次运行做一次性迁移:其中存的旧 dated 歌单若仍存在
    *  则删除,随后清除 prev 键(一次性,之后永不再读/写)。 */
-  this.roll = function (platform, dateStr, lastNDays) {
+  this.roll = function (platform, dateStr, lastNDays, l2Enabled) {
     var def = PLATFORMS[platform];
     var self = this;
     return host.storage.get("prev:" + platform).then(function (prevId) {
@@ -1670,7 +1683,8 @@ function HistoryRoller(host) {
             description: "由 daily-rec-platform 插件维护:" + def.label + "最近 " + lastNDays + " 天每日推荐并集去重(新→旧滚动更新)。",
             sourcePlatform: platform,
             sourceUrl: def.homeUrl,
-            entries: union
+            entries: union,
+            skipAutoMatch: !!l2Enabled
           }).then(function () {
             return { deleted: null };
           });
@@ -1718,7 +1732,7 @@ function DailySnapshot(host) {
 var MANIFEST = {
   id: "daily-rec-platform",
   name: "平台账号每日推荐",
-  version: "1.2.0",
+  version: "1.2.1",
   type: "recommender",
   description: "拉取网易云音乐、QQ 音乐与酷狗音乐的「每日推荐」，经库内严格匹配后产出每平台 2 张歌单（今日带日期 + 近 7 天历史滚动并集）。支持扫码登录绑定账号（网易云二维码 URL + QQ/酷狗官方二维码图），凭据只存宿主 host.storage、日志仅指纹。选源强制门禁：本地匹配(host.songs.match)未命中才走跨插件在线源补全（透传 album+duration），绝不自行拼接在线播放 URL。",
   capabilities: ["qrLogin", "search", "recommendPlaylist"],
@@ -2322,11 +2336,11 @@ globalThis.__mfPlugin = {
                           else if (results[i].level === "online") ctx.l3++;
                           else ctx.pending++;
                         }
-                        return writer.writeDaily(platform, results, dateStr).then(function () {
+                        return writer.writeDaily(platform, results, dateStr, l2Enabled).then(function () {
                           var entries = [];
                           for (var j = 0; j < results.length; j++) entries.push(writer.buildEntry(results[j]));
                           return roller.saveSnapshot(platform, dateStr, entries).then(function () {
-                            return roller.roll(platform, dateStr, historyDays).then(function (rolled) {
+                            return roller.roll(platform, dateStr, historyDays, l2Enabled).then(function (rolled) {
                               return snapshot.markDone(platform, dateStr, "").then(function () {
                                 anyDone = true;
                                 lines.push(diag.render(diag.finish(ctx)));

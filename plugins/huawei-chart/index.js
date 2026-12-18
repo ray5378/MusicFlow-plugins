@@ -20,7 +20,7 @@ globalThis.__mfPlugin = {
   manifest: {
     id: "huawei-chart",
     name: "华为音乐榜单",
-    version: "1.2.2",
+    version: "1.2.3",
     type: "recommender",
     schedules: true,
     description:
@@ -307,14 +307,17 @@ globalThis.__mfPlugin = {
       return id;
     }
 
-    // 导入命中门禁:透传专辑/时长(秒),宿主按「标题+歌手+专辑+时长」全维度核实。
-    async function completeOnline(title, artist, album, durationMs) {
+    // 导入命中门禁:透传专辑/时长(秒),宿主按「标题+歌手+专辑+时长」全维度核实;
+    // 平台+平台歌曲 id 用于宿主指纹直查/负缓存(已在库/近期搜索无结果直接跳过)。
+    async function completeOnline(title, artist, album, durationMs, remoteId) {
       try {
         var res = await host.sources.complete({
           artist: artist, title: title,
           album: album || "",
           duration: durationMs > 0 ? Math.round(durationMs / 1000) : 0,
           sourceId: "go-music-dl",
+          source: "huawei",
+          remoteId: remoteId ? String(remoteId) : "",
         });
         return res && res.songId ? res.songId : null;
       } catch (e) { return null; }
@@ -464,6 +467,22 @@ globalThis.__mfPlugin = {
           songId: String(item.contentID || "").trim(),
         });
       }
+      // 上轮歌单已绑定映射(external_song_id → song_id):命中且歌曲仍存在时直接复用。
+      var prevMap = {};
+      try {
+        if (typeof host.playlists.get === "function") {
+          var prevPl = await host.playlists.get(PLAYLIST_PREFIX + chartId);
+          var prevEntries = prevPl && prevPl.entries;
+          if (Array.isArray(prevEntries)) {
+            for (var j = 0; j < prevEntries.length; j++) {
+              var pe = prevEntries[j];
+              var pExt = pe.external_song_id || pe.externalSongId;
+              var pSid = pe.song_id || pe.songId;
+              if (pExt && pSid) prevMap[String(pExt)] = String(pSid);
+            }
+          }
+        }
+      } catch (e) { prevMap = {}; }
       // 批量库内匹配:宿主统一匹配器(host.songs.match,核心 v2.3.9+;与「加入库」
       // 导入前匹配同源同语义,四维评分在核心侧统一维护)。旧宿主无此 API 时
       // 回退本地 matchLocal 逐首匹配,行为不变。
@@ -479,15 +498,38 @@ globalThis.__mfPlugin = {
       var entries = [], matched = 0, online = 0, external = 0;
       for (var i = 0; i < items.length; i++) {
         var it = items[i];
+        var extId = "huawei:" + it.songId;
         var localId = hostIds ? (hostIds[i] || null) : null;
-        if (!localId) {
+        if (!localId && !hostIds) {
           try { localId = await matchLocal(it.title, it.artist, it.album, it.durationMs, cache); } catch (e) { localId = null; }
         }
-        if (localId) { entries.push({ songId: localId }); matched++; continue; }
+        if (!localId && prevMap[extId] && host.songs && typeof host.songs.getById === "function") {
+          try {
+            var bound = prevMap[extId];
+            var exs = await host.songs.getById(bound);
+            if (exs && exs.id) localId = bound;
+          } catch (e) { /* 绑定失效则回退在线补全 */ }
+        }
+        if (localId) {
+          entries.push({
+            songId: localId, externalSongId: extId,
+            externalTitle: it.title, externalArtist: it.artist, externalAlbum: it.album, externalDuration: it.durationMs,
+          });
+          matched++; continue;
+        }
         var completedId = null;
-        try { completedId = await completeOnline(it.title, it.artist, it.album, it.durationMs); } catch (e) { completedId = null; }
-        if (completedId) { entries.push({ songId: completedId }); online++; continue; }
-        entries.push({ externalSongId: "huawei:" + it.songId, externalTitle: it.title, externalArtist: it.artist, externalAlbum: it.album, externalDuration: it.durationMs });
+        try { completedId = await completeOnline(it.title, it.artist, it.album, it.durationMs, it.songId); } catch (e) { completedId = null; }
+        if (completedId) {
+          entries.push({
+            songId: completedId, externalSongId: extId,
+            externalTitle: it.title, externalArtist: it.artist, externalAlbum: it.album, externalDuration: it.durationMs,
+          });
+          online++; continue;
+        }
+        entries.push({
+          externalSongId: extId,
+          externalTitle: it.title, externalArtist: it.artist, externalAlbum: it.album, externalDuration: it.durationMs,
+        });
         external++;
       }
       return { chartName: chartName, entries: entries, matched: matched, online: online, external: external };
@@ -564,6 +606,7 @@ globalThis.__mfPlugin = {
               matchProvider: "go-music-dl",
               sourcePlatform: "huawei",
               sourceUrl: H5_HOME,
+              skipAutoMatch: true,
             });
             totalEntries += result.entries.length;
             totalMatched += result.matched;

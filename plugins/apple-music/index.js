@@ -38,7 +38,7 @@ globalThis.__mfPlugin = {
   manifest: {
     id: "apple-music",
     name: "Apple Music 榜单",
-    version: "1.1.0",
+    version: "1.1.1",
     type: "recommender",
     schedules: true,
     description:
@@ -476,14 +476,17 @@ globalThis.__mfPlugin = {
     }
 
     // ==================== 通用能力接入(SPEC §1.6.3) ====================
-    // 导入命中门禁:透传专辑/时长(秒),宿主按「标题+歌手+专辑+时长」全维度核实。
-    async function completeOnline(title, artist, album, durationSec) {
+    // 导入命中门禁:透传专辑/时长(秒),宿主按「标题+歌手+专辑+时长」全维度核实;
+    // 平台+平台歌曲 id 供宿主指纹直查(已在库不搜索)与失败负缓存(近期无结果跳过重搜)。
+    async function completeOnline(title, artist, album, durationSec, remoteId) {
       try {
         var res = await host.sources.complete({
           artist: artist, title: title,
           album: album || "",
           duration: durationSec > 0 ? Math.round(durationSec) : 0,
           sourceId: "go-music-dl",
+          source: SOURCE,
+          remoteId: remoteId ? String(remoteId) : "",
         });
         return res && res.songId ? res.songId : null;
       } catch (e) { return null; }
@@ -538,15 +541,19 @@ globalThis.__mfPlugin = {
       var entries = [], matched = 0, online = 0, external = 0;
       for (var i = 0; i < items.length; i++) {
         var it = items[i];
+        var meta = {
+          externalSongId: "apple:" + it.songId,
+          externalTitle: it.title, externalArtist: it.artist, externalAlbum: it.album, externalDuration: it.durationSec * 1000,
+        };
         var localId = hostIds ? (hostIds[i] || null) : null;
-        if (!localId) {
+        if (!localId && !hostIds) {
           try { localId = await matchLocal(it.title, it.artist, it.album, it.durationSec * 1000, cache); } catch (e) { localId = null; }
         }
-        if (localId) { entries.push({ songId: localId }); matched++; continue; }
+        if (localId) { entries.push({ songId: localId, ...meta }); matched++; continue; }
         var completedId = null;
-        try { completedId = await completeOnline(it.title, it.artist, it.album, it.durationSec); } catch (e) { completedId = null; }
-        if (completedId) { entries.push({ songId: completedId }); online++; continue; }
-        entries.push({ externalSongId: "apple:" + it.songId, externalTitle: it.title, externalArtist: it.artist, externalAlbum: it.album, externalDuration: it.durationSec * 1000 });
+        try { completedId = await completeOnline(it.title, it.artist, it.album, it.durationSec, it.songId); } catch (e) { completedId = null; }
+        if (completedId) { entries.push({ songId: completedId, ...meta }); online++; continue; }
+        entries.push(meta);
         external++;
       }
       return { entries: entries, matched: matched, online: online, external: external };
@@ -737,6 +744,7 @@ globalThis.__mfPlugin = {
                 sourcePlatform: SOURCE,
                 sourceUrl: "gmdl://chart/apple/" + cid,
                 matchProvider: "go-music-dl",
+                skipAutoMatch: true,
               });
               totalEntries += gresult.entries.length;
               totalMatched += gresult.matched;
@@ -774,6 +782,7 @@ globalThis.__mfPlugin = {
                   sourcePlatform: SOURCE,
                   sourceUrl: "https://music.apple.com/cn/playlist/" + hp.plId,
                   matchProvider: "go-music-dl",
+                  skipAutoMatch: true,
                 });
                 if (mappedCid) syncedCids[mappedCid] = true;
                 totalEntries += processed.entries.length;
@@ -802,6 +811,7 @@ globalThis.__mfPlugin = {
             sourcePlatform: SOURCE,
             sourceUrl: meta.kind === "playlist" ? ("https://music.apple.com/cn/playlist/" + meta.plId) : "https://music.apple.com/cn/new/top-charts",
             matchProvider: "go-music-dl",
+            skipAutoMatch: true,
           });
           syncedCids[cid] = true;
           totalEntries += result.entries.length;

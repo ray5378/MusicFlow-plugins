@@ -18,7 +18,7 @@
 globalThis.__mfPlugin = { manifest: {
     id: "go-music-dl",
     name: "go-music-dl 全网聚合",
-    version: "1.8.0",
+    version: "1.8.1",
     type: "source",
     schedules: true,
     description:
@@ -777,6 +777,43 @@ globalThis.__mfPlugin = { manifest: {
       cache.set(key, id);
       return id;
     }
+    /** 批量本地匹配:曲库池(前 LOCAL_POOL_LIMIT 首)O(1) 命中优先,其余一次 host.songs.match
+     *  批量兜底(替代逐首跨 VM 往返);旧宿主无 match 时对未命中项逐首 matchLocal。
+     *  item 为 {name, artist, album, duration(秒)};返回与入参等长的 songId|null 数组。 */
+    async function batchMatchLocal(list, pool, matchCache) {
+      var ids = new Array(list.length).fill(null);
+      var need = [];
+      for (var i = 0; i < list.length; i++) {
+        var s = list[i] || {};
+        var hit = matchInPool(pool, s.name, s.artist);
+        if (hit) ids[i] = hit;
+        else need.push(i);
+      }
+      var batchDone = false;
+      if (need.length && host.songs && typeof host.songs.match === "function") {
+        try {
+          var items = need.map(function (i) {
+            var s = list[i] || {};
+            var dur = Number(s.duration) || 0;
+            return { title: s.name, artist: s.artist, album: s.album, duration: dur > 0 ? Math.round(dur) : 0 };
+          });
+          var hr = await host.songs.match(items);
+          if (Array.isArray(hr) && hr.length === items.length) {
+            for (var k = 0; k < need.length; k++) ids[need[k]] = hr[k] || null;
+            batchDone = true;
+          }
+        } catch (e) { batchDone = false; }
+      }
+      if (!batchDone) {
+        for (var j = 0; j < need.length; j++) {
+          var sx = list[need[j]] || {};
+          try {
+            ids[need[j]] = await matchLocal(sx.name, sx.artist, sx.album, (Number(sx.duration) || 0) * 1000, matchCache || new Map());
+          } catch (e) { ids[need[j]] = null; }
+        }
+      }
+      return ids;
+    }
     /** 每日私人歌单自动同步(路径 B,分批滚动):登录 → 按游标推进一批歌单 upsert。
      *  进度存 host.storage(gmdlMineCursor) {srcIdx, plIdx, ts, done};单批在
      *  SYNC_WINDOW_MS 预算 / MAX_PLAYLISTS_PER_RUN 上限内,超了就存档收尾,下次继续。
@@ -824,18 +861,28 @@ globalThis.__mfPlugin = { manifest: {
             try {
               const entries = [];
               var firstMatchId = null;
-              for (const s of f.songs) {
-                // 1) 本地曲库优先匹配(池内 O(1),池外回退搜索)→ 立即可播+封面正常
-                const localId = matchInPool(pool, s.name, s.artist) || (await matchLocal(s.name, s.artist, s.album, (s.duration || 0) * 1000, matchCache));
-                if (localId) { entries.push({ songId: localId }); if (!firstMatchId) firstMatchId = localId; continue; }
-                // 2) 未命中:外部占位,由后台 auto-match 继续补全为可播(主进程不限时)
-                entries.push({
-                  externalSongId: source + ":" + s.id,
+              // 1) 本地曲库批量匹配(池内 O(1),其余一次 host.songs.match;旧宿主回退逐首)
+              const mineIds = await batchMatchLocal(f.songs, pool, matchCache);
+              for (let sIdx = 0; sIdx < f.songs.length; sIdx++) {
+                const s = f.songs[sIdx];
+                const extId = source + ":" + s.id;
+                const meta = {
+                  externalSongId: extId,
                   externalTitle: s.name,
                   externalArtist: s.artist,
                   externalAlbum: s.album,
                   externalDuration: (s.duration || 0) * 1000, // 秒 → 毫秒
-                });
+                };
+                const localId = mineIds[sIdx];
+                if (localId) {
+                  // 命中条目也携带平台 id 与外部元数据:下一轮宿主增量 upsert 可按
+                  // external_song_id 直接复用绑定,不再重复匹配。
+                  entries.push({ songId: localId, ...meta });
+                  if (!firstMatchId) firstMatchId = localId;
+                  continue;
+                }
+                // 2) 未命中:外部占位,由后台 auto-match 继续补全为可播(主进程不限时)
+                entries.push(meta);
               }
               const pid = "pl-gmdl-mine-" + source + "-" + f.pl.id;
               await host.playlists.upsert(pid, {
@@ -1161,24 +1208,27 @@ globalThis.__mfPlugin = { manifest: {
                 // 复用顶层 pool 和 matchCache,不再重复加载
                 var songEntries = [];
                 var firstMatchId = null;
+                // 1) 本地曲库批量匹配(池内 O(1),其余一次 host.songs.match;旧宿主回退逐首)
+                var kwIds = await batchMatchLocal(songs, pool, matchCache);
                 for (var si = 0; si < songs.length; si++) {
                   var s = songs[si];
-                  // 1) 本地曲库优先匹配(池内 O(1),池外回退搜索)→ 立即可播+封面正常
-                  var matchedSongId = matchInPool(pool, s.name, s.artist) || (await matchLocal(s.name, s.artist, s.album, (s.duration || 0) * 1000, matchCache));
+                  var kwExt = pl.source + ":" + s.id;
+                  var kwMeta = {
+                    externalSongId: kwExt,
+                    externalTitle: s.name,
+                    externalArtist: s.artist,
+                    externalAlbum: s.album,
+                    externalDuration: (s.duration || 0) * 1000,
+                  };
+                  var matchedSongId = kwIds[si];
                   if (matchedSongId) {
-                    songEntries.push({ songId: matchedSongId });
+                    songEntries.push({ songId: matchedSongId, ...kwMeta });
                     if (!firstMatchId) firstMatchId = matchedSongId;
                     continue;
                   }
                   // 2) 未命中:写外部占位(externalSongId = source:id),由后台自动匹配
                   //    upsertPluginPlaylist 会触发 matchPlaylistInBackground 补全为可播条目
-                  songEntries.push({
-                    externalSongId: pl.source + ":" + s.id,
-                    externalTitle: s.name,
-                    externalArtist: s.artist,
-                    externalAlbum: s.album,
-                    externalDuration: (s.duration || 0) * 1000,
-                  });
+                  songEntries.push(kwMeta);
                 }
                 await host.playlists.upsert(localId, {
                   name: pl.name || "",

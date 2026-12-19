@@ -1490,51 +1490,89 @@ function MatchPipeline(host, cfg) {
     return Promise.resolve().then(function () { return finish(rows, batch, null, l2); });
   };
 
+  function completeOne(cands, row) {
+    return host.sources.complete({
+      artist: cands.artist,
+      title: cands.title,
+      album: cands.album || "",
+      duration: row.durationSec > 0 ? Math.round(row.durationSec) : 0,
+      source: row.platform,
+      remoteId: row.platformId != null ? String(row.platformId) : ""
+    });
+  }
+
   function finish(rows, batch, hits, l2) {
-    var results = [];
-    var chain = Promise.resolve();
+    var results = new Array(rows.length);
+    var pending = [];
     for (var i = 0; i < rows.length; i++) {
-      (function (idx) {
-        chain = chain.then(function () {
-          var row = rows[idx];
-          var hit = null;
-          if (hits) {
-            var a = hits[idx * 2];
-            var b = hits[idx * 2 + 1];
-            hit = a || b; // §9 双候选择一,本地优先由核心匹配器序保证
-          }
-          if (hit) {
-            results.push({ row: row, level: "local", songId: hit, song: null, sourceType: null, score: 0 });
-            return;
-          }
-          if (!l2) {
-            results.push({ row: row, level: "external", songId: null, song: null, sourceType: null, score: 0 });
-            return;
-          }
-          // 第3级:跨插件在线源(强制透传 album+duration,gate-check 硬卡)。
-          // 透传平台+平台歌曲 id:宿主先按指纹直查库内已有行(命中不搜索),
-          // 未命中搜索失败的条目会记负缓存,下一轮直接跳过重复在线搜索。
-          var cands = new Normalizer(cfg).buildBatch([row])[0];
-          return host.sources.complete({
-            artist: cands.artist,
-            title: cands.title,
-            album: cands.album || "",
-            duration: row.durationSec > 0 ? Math.round(row.durationSec) : 0,
-            source: row.platform,
-            remoteId: row.platformId != null ? String(row.platformId) : ""
-          }).then(function (res) {
-            if (res && res.songId) {
-              results.push({ row: row, level: "online", songId: res.songId, song: null, sourceType: "plugin", score: 0 });
-            } else {
-              results.push({ row: row, level: "external", songId: null, song: null, sourceType: null, score: 0 });
-            }
-          }, function () {
-            results.push({ row: row, level: "external", songId: null, song: null, sourceType: null, score: 0 });
-          });
-        });
-      })(i);
+      var row = rows[i];
+      var hit = null;
+      if (hits) {
+        var a = hits[i * 2];
+        var b = hits[i * 2 + 1];
+        hit = a || b; // §9 双候选择一,本地优先由核心匹配器序保证
+      }
+      if (hit) {
+        results[i] = { row: row, level: "local", songId: hit, song: null, sourceType: null, score: 0 };
+        continue;
+      }
+      if (!l2) {
+        results[i] = { row: row, level: "external", songId: null, song: null, sourceType: null, score: 0 };
+        continue;
+      }
+      // 第3级:跨插件在线源(强制透传 album+duration,gate-check 硬卡)。
+      // 透传平台+平台歌曲 id:宿主先按指纹直查库内已有行(命中不搜索),
+      // 未命中搜索失败的条目会记负缓存,下一轮直接跳过重复在线搜索。
+      // 先占位,整批一次 completeBatch 补全(搜索仍串行,命中合并一次入库)。
+      var cands = new Normalizer(cfg).buildBatch([row])[0];
+      var placeholder = { row: row, level: "external", songId: null, song: null, sourceType: null, score: 0 };
+      results[i] = placeholder;
+      pending.push({ result: placeholder, row: row, cands: cands });
     }
-    return chain.then(function () { return results; });
+    if (!pending.length) return Promise.resolve(results);
+
+    var batchPromise = Promise.resolve(null);
+    if (host.sources && typeof host.sources.completeBatch === "function") {
+      try {
+        batchPromise = host.sources.completeBatch(pending.map(function (p) {
+          return {
+            artist: p.cands.artist,
+            title: p.cands.title,
+            album: p.cands.album || "",
+            duration: p.row.durationSec > 0 ? Math.round(p.row.durationSec) : 0,
+            source: p.row.platform,
+            remoteId: p.row.platformId != null ? String(p.row.platformId) : ""
+          };
+        })).then(function (list) { return list; }, function () { return null; });
+      } catch (e) { batchPromise = Promise.resolve(null); }
+    }
+    return batchPromise.then(function (list) {
+      if (Array.isArray(list) && list.length === pending.length) {
+        for (var j = 0; j < pending.length; j++) {
+          var res = list[j];
+          if (res && res.songId) {
+            pending[j].result.level = "online";
+            pending[j].result.songId = res.songId;
+            pending[j].result.sourceType = "plugin";
+          }
+        }
+        return results;
+      }
+      // 旧宿主无 completeBatch:退回逐首补全
+      var chain = Promise.resolve();
+      pending.forEach(function (p) {
+        chain = chain.then(function () {
+          return completeOne(p.cands, p.row).then(function (res) {
+            if (res && res.songId) {
+              p.result.level = "online";
+              p.result.songId = res.songId;
+              p.result.sourceType = "plugin";
+            }
+          }, function () { /* 保持 external */ });
+        });
+      });
+      return chain.then(function () { return results; });
+    });
   }
 }
 
@@ -1732,7 +1770,7 @@ function DailySnapshot(host) {
 var MANIFEST = {
   id: "daily-rec-platform",
   name: "平台账号每日推荐",
-  version: "1.2.1",
+  version: "1.2.2",
   type: "recommender",
   description: "拉取网易云音乐、QQ 音乐与酷狗音乐的「每日推荐」，经库内严格匹配后产出每平台 2 张歌单（今日带日期 + 近 7 天历史滚动并集）。支持扫码登录绑定账号（网易云二维码 URL + QQ/酷狗官方二维码图），凭据只存宿主 host.storage、日志仅指纹。选源强制门禁：本地匹配(host.songs.match)未命中才走跨插件在线源补全（透传 album+duration），绝不自行拼接在线播放 URL。",
   capabilities: ["qrLogin", "search", "recommendPlaylist"],

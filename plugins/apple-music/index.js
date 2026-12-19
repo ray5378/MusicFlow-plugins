@@ -38,7 +38,7 @@ globalThis.__mfPlugin = {
   manifest: {
     id: "apple-music",
     name: "Apple Music 榜单",
-    version: "1.1.1",
+    version: "1.1.2",
     type: "recommender",
     schedules: true,
     description:
@@ -539,6 +539,7 @@ globalThis.__mfPlugin = {
         }
       } catch (e) { hostIds = null; }
       var entries = [], matched = 0, online = 0, external = 0;
+      var pendingComplete = [];
       for (var i = 0; i < items.length; i++) {
         var it = items[i];
         var meta = {
@@ -550,11 +551,43 @@ globalThis.__mfPlugin = {
           try { localId = await matchLocal(it.title, it.artist, it.album, it.durationSec * 1000, cache); } catch (e) { localId = null; }
         }
         if (localId) { entries.push({ songId: localId, ...meta }); matched++; continue; }
-        var completedId = null;
-        try { completedId = await completeOnline(it.title, it.artist, it.album, it.durationSec, it.songId); } catch (e) { completedId = null; }
-        if (completedId) { entries.push({ songId: completedId, ...meta }); online++; continue; }
+        // 待在线补全:先占位,循环结束后一次 completeBatch 批量补全 + 批量入库
         entries.push(meta);
-        external++;
+        pendingComplete.push({ entry: meta, it: it });
+      }
+      if (pendingComplete.length) {
+        var batchDone = false;
+        if (host.sources && typeof host.sources.completeBatch === "function") {
+          try {
+            var br = await host.sources.completeBatch(pendingComplete.map(function (p) {
+              return {
+                artist: p.it.artist, title: p.it.title,
+                album: p.it.album || "",
+                duration: p.it.durationSec > 0 ? Math.round(p.it.durationSec) : 0,
+                sourceId: "go-music-dl",
+                source: SOURCE,
+                remoteId: p.it.songId ? String(p.it.songId) : "",
+              };
+            }));
+            if (Array.isArray(br) && br.length === pendingComplete.length) {
+              for (var q = 0; q < pendingComplete.length; q++) {
+                var sid = br[q] && br[q].songId;
+                if (sid) { pendingComplete[q].entry.songId = sid; online++; }
+                else { external++; }
+              }
+              batchDone = true;
+            }
+          } catch (e) { batchDone = false; }
+        }
+        if (!batchDone) {
+          // 旧宿主无 completeBatch:退回逐首补全
+          for (var q2 = 0; q2 < pendingComplete.length; q2++) {
+            var oneId = null;
+            try { oneId = await completeOnline(pendingComplete[q2].it.title, pendingComplete[q2].it.artist, pendingComplete[q2].it.album, pendingComplete[q2].it.durationSec, pendingComplete[q2].it.songId); } catch (e) { oneId = null; }
+            if (oneId) { pendingComplete[q2].entry.songId = oneId; online++; }
+            else { external++; }
+          }
+        }
       }
       return { entries: entries, matched: matched, online: online, external: external };
     }

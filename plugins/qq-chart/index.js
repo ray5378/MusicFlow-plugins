@@ -16,7 +16,7 @@ globalThis.__mfPlugin = {
   manifest: {
     id: "qq-chart",
     name: "QQ音乐榜单",
-    version: "1.8.1",
+    version: "1.8.2",
     type: "recommender",
     schedules: true,
     description:
@@ -334,6 +334,7 @@ globalThis.__mfPlugin = {
           if (Array.isArray(hr) && hr.length === items.length) batchHits = hr;
         } catch (e) { batchHits = null; }
       }
+      var pendingComplete = [];
       for (var k = 0; k < items.length; k++) {
         var it = items[k];
         var localId = batchHits ? batchHits[k] : null;
@@ -354,20 +355,48 @@ globalThis.__mfPlugin = {
           });
           matched++; continue;
         }
-        var completedId = null;
-        try { completedId = await completeOnline(it.title, it.artist, it.album, it.duration, it.id); } catch (e) { completedId = null; }
-        if (completedId) {
-          entries.push({
-            songId: completedId, externalSongId: it.extId,
-            externalTitle: it.title, externalArtist: it.artist, externalAlbum: it.album, externalDuration: it.duration,
-          });
-          online++; continue;
-        }
-        entries.push({
+        // 待在线补全:先占位,循环结束后一次 completeBatch 批量补全 + 批量入库
+        // (宿主侧搜索串行,命中候选合并为一次 importOnlineSongs,减少事务/预载/封面回填)
+        var pendingEntry = {
           externalSongId: it.extId,
           externalTitle: it.title, externalArtist: it.artist, externalAlbum: it.album, externalDuration: it.duration,
-        });
-        external++;
+        };
+        entries.push(pendingEntry);
+        pendingComplete.push({ entry: pendingEntry, it: it });
+      }
+      if (pendingComplete.length) {
+        var batchDone = false;
+        if (host.sources && typeof host.sources.completeBatch === "function") {
+          try {
+            var br = await host.sources.completeBatch(pendingComplete.map(function (p) {
+              return {
+                artist: p.it.artist, title: p.it.title,
+                album: p.it.album || "",
+                duration: p.it.duration > 0 ? Math.round(p.it.duration / 1000) : 0,
+                sourceId: "go-music-dl",
+                source: PLATFORM,
+                remoteId: p.it.id ? String(p.it.id) : "",
+              };
+            }));
+            if (Array.isArray(br) && br.length === pendingComplete.length) {
+              for (var q = 0; q < pendingComplete.length; q++) {
+                var sid = br[q] && br[q].songId;
+                if (sid) { pendingComplete[q].entry.songId = sid; online++; }
+                else { external++; }
+              }
+              batchDone = true;
+            }
+          } catch (e) { batchDone = false; }
+        }
+        if (!batchDone) {
+          // 旧宿主无 completeBatch:退回逐首补全
+          for (var q2 = 0; q2 < pendingComplete.length; q2++) {
+            var oneId = null;
+            try { oneId = await completeOnline(pendingComplete[q2].it.title, pendingComplete[q2].it.artist, pendingComplete[q2].it.album, pendingComplete[q2].it.duration, pendingComplete[q2].it.id); } catch (e) { oneId = null; }
+            if (oneId) { pendingComplete[q2].entry.songId = oneId; online++; }
+            else { external++; }
+          }
+        }
       }
       return { chartName: chartName, entries: entries, matched: matched, online: online, external: external, dedup: dedup };
     }

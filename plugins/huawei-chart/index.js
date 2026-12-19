@@ -20,7 +20,7 @@ globalThis.__mfPlugin = {
   manifest: {
     id: "huawei-chart",
     name: "华为音乐榜单",
-    version: "1.2.3",
+    version: "1.2.4",
     type: "recommender",
     schedules: true,
     description:
@@ -496,6 +496,7 @@ globalThis.__mfPlugin = {
         }
       } catch (e) { hostIds = null; }
       var entries = [], matched = 0, online = 0, external = 0;
+      var pendingComplete = [];
       for (var i = 0; i < items.length; i++) {
         var it = items[i];
         var extId = "huawei:" + it.songId;
@@ -517,20 +518,46 @@ globalThis.__mfPlugin = {
           });
           matched++; continue;
         }
-        var completedId = null;
-        try { completedId = await completeOnline(it.title, it.artist, it.album, it.durationMs, it.songId); } catch (e) { completedId = null; }
-        if (completedId) {
-          entries.push({
-            songId: completedId, externalSongId: extId,
-            externalTitle: it.title, externalArtist: it.artist, externalAlbum: it.album, externalDuration: it.durationMs,
-          });
-          online++; continue;
-        }
-        entries.push({
+        // 待在线补全:先占位,循环结束后一次 completeBatch 批量补全 + 批量入库
+        var pendingEntry = {
           externalSongId: extId,
           externalTitle: it.title, externalArtist: it.artist, externalAlbum: it.album, externalDuration: it.durationMs,
-        });
-        external++;
+        };
+        entries.push(pendingEntry);
+        pendingComplete.push({ entry: pendingEntry, it: it });
+      }
+      if (pendingComplete.length) {
+        var batchDone = false;
+        if (host.sources && typeof host.sources.completeBatch === "function") {
+          try {
+            var br = await host.sources.completeBatch(pendingComplete.map(function (p) {
+              return {
+                artist: p.it.artist, title: p.it.title,
+                album: p.it.album || "",
+                duration: p.it.durationMs > 0 ? Math.round(p.it.durationMs / 1000) : 0,
+                sourceId: "go-music-dl",
+                source: "huawei",
+                remoteId: p.it.songId ? String(p.it.songId) : "",
+              };
+            }));
+            if (Array.isArray(br) && br.length === pendingComplete.length) {
+              for (var q = 0; q < pendingComplete.length; q++) {
+                var sid = br[q] && br[q].songId;
+                if (sid) { pendingComplete[q].entry.songId = sid; online++; }
+                else { external++; }
+              }
+              batchDone = true;
+            }
+          } catch (e) { batchDone = false; }
+        }
+        if (!batchDone) {
+          for (var q2 = 0; q2 < pendingComplete.length; q2++) {
+            var oneId = null;
+            try { oneId = await completeOnline(pendingComplete[q2].it.title, pendingComplete[q2].it.artist, pendingComplete[q2].it.album, pendingComplete[q2].it.durationMs, pendingComplete[q2].it.songId); } catch (e) { oneId = null; }
+            if (oneId) { pendingComplete[q2].entry.songId = oneId; online++; }
+            else { external++; }
+          }
+        }
       }
       return { chartName: chartName, entries: entries, matched: matched, online: online, external: external };
     }

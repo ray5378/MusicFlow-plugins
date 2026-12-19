@@ -91,6 +91,9 @@ jobs:
             # 发版链阻塞——此步失败则该插件不出 Release。
             node scripts/gate-check.mjs "$ID"
 
+            # 批量补全契约:批量/推荐/榜单必须走 completeBatch,最多保留 1 处 complete 回退。
+            node scripts/batch-complete-check.mjs "$ID"
+
             # 读取版本号
             VERSION="$(node -e "process.stdout.write(require('./plugins/$ID/plugin.json').version)")"
             TAG="${ID}-v${VERSION}"

@@ -31,6 +31,11 @@ jobs:
       # 缺失会被宿主四维门禁(albumRequired 默认开)整批拒导且无报错。
       - name: 校验导入门禁契约(scripts/gate-check.mjs)
         run: node scripts/gate-check.mjs
+      # 批量补全契约:调用 host.sources.complete 的插件必须提供并调用
+      # host.sources.completeBatch(list)(host 搜索串行、命中合并一次批量入库);
+      # 最多保留 1 处 complete 作为旧宿主回退,且 completeBatch 必须透传 album+duration。
+      - name: 校验批量补全契约(scripts/batch-complete-check.mjs)
+        run: node scripts/batch-complete-check.mjs
 
   registry:
     name: 市场清单自动生成

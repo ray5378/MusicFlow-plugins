@@ -1,5 +1,5 @@
 // ============================================================================
-//  MusicFlow 外置插件：洛雪(lx)音源内联运行时(纯取链)  v1.2.15(manifest 同步)
+//  MusicFlow 外置插件：洛雪(lx)音源内联运行时(纯取链)  v1.2.17(manifest 同步)
 // ----------------------------------------------------------------------------
 //  能力：把你自己的洛雪音乐(LX Music)音源 .js 直接放进 MusicFlow 沙箱执行，
 //        按歌曲平台 ID 直查洛雪 musicUrl 换播放直链(多音源自动轮切)。
@@ -33,7 +33,7 @@ globalThis.__mfPlugin = {
   manifest: {
     id: "lx-source",
     name: "洛雪音源",
-    version: "1.2.16",
+    version: "1.2.17",
     type: "source",
     description:
       "洛雪(LX Music)音源内联运行时(纯取链):把你自己的洛雪音源 .js 直接放进 MusicFlow 沙箱执行," +
@@ -955,16 +955,65 @@ globalThis.__mfPlugin = {
      * (2026-10-04 240 实测:酷狗型音源把 UUID 当 id,回了一个 301 跳 HTML 的代理链,
      * 核心 probe 判不可播 → 整条兜底白跑)。故:sourceData 优先,缺失才回退 song.id。
      */
+    /** 清洗平台原生 ID:v1.2.17 修复复合串(如咪咕 "600902000001817064|E|SQ")——
+     *  旧实现把整个复合串(含版权/音质后缀)当 songmid/hash/id 发给音源脚本,
+     *  部分脚本按错误 ID 解析出完全另一首歌(240 实测:林俊杰《不潮不用花钱》拿到
+     *  容祖儿《未知》的 QQ CDN 文件)。按竖线/分号拆分只取第一段纯平台 ID。 */
+    function cleanNativeId(raw) {
+      if (raw === undefined || raw === null) return "";
+      let s = String(raw).trim();
+      if (!s) return "";
+      if (s.indexOf("|") >= 0) s = s.split("|")[0].trim();
+      return s;
+    }
+
+    /** 取歌曲 sourceData.extra(给咪咕等需要 copyrightId 的音源补字段)。 */
+    function sourceExtraOf(song) {
+      try {
+        if (!song || !song.sourceData) return {};
+        const sd = typeof song.sourceData === "string" ? safeParse(song.sourceData) : song.sourceData;
+        return (sd && sd.extra) || {};
+      } catch (e) { return {}; }
+    }
+
     function nativeSongIdOf(song) {
       if (song && song.sourceData) {
         try {
           const sd = typeof song.sourceData === "string" ? safeParse(song.sourceData) : song.sourceData;
           const ex = (sd && sd.extra) || {};
           const id = (sd && (sd.remoteId || sd.songId || sd.id)) || ex.song_id || ex.songId || ex.id;
-          if (id !== undefined && id !== null && String(id) !== "") return String(id);
+          const clean = cleanNativeId(id);
+          if (clean) return clean;
         } catch (e) { /* 解析失败则回退 */ }
       }
       return String((song && song.id) || "");
+    }
+
+    // 平台直链域名规则:用于拒绝「期望 mg 却返回 qqmusic.qq.com」这类明显跨平台错链
+    // (v1.2.17)。只拦「明确属于另一个已知平台」的域名;未知 CDN 域名保守放行。
+    const PLATFORM_URL_RULES = {
+      mg: [/(^|\.)migu\.cn$/i, /(^|\.)migu\.com$/i],
+      tx: [/(^|\.)qqmusic\.qq\.com$/i, /(^|\.)qq\.com$/i],
+      wy: [/(^|\.)126\.net$/i, /(^|\.)163\.com$/i],
+      kw: [/(^|\.)kuwo\.cn$/i],
+      kg: [/(^|\.)kugou\.com$/i, /(^|\.)kugou\.cn$/i],
+    };
+    /** 返回错链所属平台键;同平台/未知域名返回 ""。 */
+    function wrongPlatformOf(expectedKey, url) {
+      if (!expectedKey || !url) return "";
+      let host = "";
+      try { host = new URL(String(url)).hostname.toLowerCase(); } catch (e) { return ""; }
+      if (!host) return "";
+      const own = PLATFORM_URL_RULES[expectedKey] || [];
+      for (let i = 0; i < own.length; i++) if (own[i].test(host)) return "";
+      const keys = Object.keys(PLATFORM_URL_RULES);
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        if (k === expectedKey) continue;
+        const rules = PLATFORM_URL_RULES[k];
+        for (let j = 0; j < rules.length; j++) if (rules[j].test(host)) return k;
+      }
+      return "";
     }
 
     // 音质档位阶梯(从高到低) —— v1.2.15「多选音质,从高到低索取」正式实现。
@@ -1025,7 +1074,17 @@ globalThis.__mfPlugin = {
         // 按平台 ID 直查时 ID 就写在 songmid/hash/id 三个键上(洛雪各端兼容读法)。
         // 平台原生 ID(见 nativeSongIdOf 说明):绝不能把 MusicFlow 的 UUID 当平台 ID 发出去。
         const sid = nativeSongIdOf(song);
-        musicInfo = { songmid: sid, hash: sid, id: sid, name: song && (song.name || song.title), singer: song && song.artist, albumName: song && song.album, source: lxSourceKeyOf(song) };
+        const ex = sourceExtraOf(song);
+        const srcKey = lxSourceKeyOf(song);
+        musicInfo = { songmid: sid, hash: sid, id: sid, name: song && (song.name || song.title), singer: song && song.artist, albumName: song && song.album, source: srcKey };
+        // v1.2.17:补平台原生附加 ID(咪咕脚本按 copyrightId 优先取链;旧实现缺失时
+        // 退而拿 songmid/复合串,容易串歌)。
+        const cid = cleanNativeId(ex.copyright_id || ex.copyrightId || ex.cid);
+        if (cid) {
+          musicInfo.copyrightId = cid;
+          musicInfo.copyright_id = cid;
+          musicInfo.songid = cid;
+        }
       }
       const qList = cfgArr("quality");
       // 单源降档预算:一档失败可能吃满沙箱 3 轮 × 8s,而核心候选超时只有 30s。
@@ -1047,6 +1106,11 @@ globalThis.__mfPlugin = {
             const v = await callAction(rec, ids[i].action, { type: quality, musicInfo: musicInfo }, ids[i].id);
             url = typeof v === "string" ? v : (v && typeof v === "object" ? (v.url || v.playUrl || "") : "");
             if (!isHttpUrl(url)) throw new Error("返回的不是有效直链: " + String(url).slice(0, 80));
+            // v1.2.17:拒绝明显跨平台错链(期望 mg 却回 qqmusic.qq.com 等),按失败处理继续降档/换源。
+            const wrongPlat = wrongPlatformOf(lxSourceKeyOf(song), url);
+            if (wrongPlat) {
+              throw new Error("跨平台直链已拒绝: 期望=" + lxSourceKeyOf(song) + " 实际=" + wrongPlat + " url=" + url.slice(0, 80));
+            }
           } catch (e) {
             lastErr = e;
             const em = String((e && e.message) || e).slice(0, 80);

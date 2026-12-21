@@ -36,6 +36,13 @@ jobs:
       # 最多保留 1 处 complete 作为旧宿主回退,且 completeBatch 必须透传 album+duration。
       - name: 校验批量补全契约(scripts/batch-complete-check.mjs)
         run: node scripts/batch-complete-check.mjs
+      # 智能随机接入守卫:写歌单必须声明 playlistPolicy(user-scoped/shared-source)、
+      # user-scoped 不得越界写未声明逻辑 id、shared-source 必须带 sourceUrl 且无 owner/
+      # 私有语义、禁止生成歌单自行打乱顺序(抽样白名单登记理由);负向样例验证守卫必报红。
+      - name: 校验智能随机接入
+        run: |
+          node scripts/smart-shuffle-check.mjs
+          node scripts/smart-shuffle-check.negtest.mjs
 
   registry:
     name: 市场清单自动生成

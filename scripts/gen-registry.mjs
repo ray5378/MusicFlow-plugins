@@ -2,6 +2,8 @@
 /**
  * registry.json 自动生成器(CI 权威,手工编辑会被覆盖):
  *   - 扫描 plugins 下每个目录的 plugin.json,生成市场清单,按 id 字典序排序(稳定输出防 churn);
+ *   - 将各插件 manifest 声明的 playlistPolicy(user-scoped / shared-source)一并带入
+ *     清单顶层 playlistPolicy 映射(plugins 仍为 URL 字符串数组,兼容市场解析);
  *   - 无 plugin.json 的目录跳过并 warn;id 与目录名不一致 → 报错退出 1;
  *   - **删除的插件目录自动从清单消失**(自动生成的天然性质,无需手工清理条目);
  *   - URL/homepage base 优先取 process.env.GITHUB_REPOSITORY(CI 环境自带),
@@ -27,6 +29,7 @@ const repo =
 
 // 收集合法插件 id:目录名即 id(与 plugin.json.id 强一致,不一致直接失败)。
 const ids = [];
+const policiesById = {};
 for (const entry of readdirSync(PLUGINS_DIR, { withFileTypes: true })) {
   if (!entry.isDirectory()) continue;
   const manifestPath = join(PLUGINS_DIR, entry.name, "plugin.json");
@@ -47,11 +50,17 @@ for (const entry of readdirSync(PLUGINS_DIR, { withFileTypes: true })) {
     );
     process.exit(1);
   }
+  if (manifest.playlistPolicy !== undefined) policiesById[manifest.id] = manifest.playlistPolicy;
   ids.push(manifest.id);
 }
 
 // 字典序:用默认 UTF-16 码元排序(不用 localeCompare,跨机器稳定)。
 ids.sort();
+
+const playlistPolicy = {};
+for (const id of ids) {
+  if (policiesById[id] !== undefined) playlistPolicy[id] = policiesById[id];
+}
 
 const registry = {
   name: "MusicFlow 官方插件市场",
@@ -59,7 +68,10 @@ const registry = {
   plugins: ids.map(
     (id) => `https://raw.githubusercontent.com/${repo}/master/plugins/${id}/plugin.json`
   ),
+  playlistPolicy,
 };
 
 writeFileSync(OUT, JSON.stringify(registry, null, 2) + "\n", "utf8");
-console.log(`OK registry.json: ${ids.length} 个插件 [${ids.join(", ")}]`);
+console.log(
+  `OK registry.json: ${ids.length} 个插件 [${ids.join(", ")}] (${Object.keys(playlistPolicy).length} 个声明 playlistPolicy)`
+);

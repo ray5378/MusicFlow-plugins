@@ -14,5 +14,17 @@
     "https://raw.githubusercontent.com/ray5378/MusicFlow-plugins/master/plugins/playlist-cleaner/plugin.json",
     "https://raw.githubusercontent.com/ray5378/MusicFlow-plugins/master/plugins/qq-chart/plugin.json",
     "https://raw.githubusercontent.com/ray5378/MusicFlow-plugins/master/plugins/soda-chart/plugin.json"
-  ]
+  ],
+  "playlistPolicy": {
+    "apple-music": "shared-source",
+    "daily-rec-platform": "user-scoped",
+    "go-music-dl": "shared-source",
+    "huawei-chart": "shared-source",
+    "kugou-chart": "shared-source",
+    "kuwo-chart": "shared-source",
+    "migu-chart": "shared-source",
+    "netease-chart": "shared-source",
+    "qq-chart": "shared-source",
+    "soda-chart": "shared-source"
+  }
 }

@@ -36,6 +36,10 @@ const VALID_CAPS = [
   // (backend sandbox.ts CAP_METHODS.qrLogin / qrAction.ts QR_ACTION_METHODS)。
   "qrLogin",
 ];
+// 与 MusicFlow backend/src/services/smartShuffle/playlistGateway.ts 的
+// PLAYLIST_POLICY_VALUES 保持一致(合法值仅两值,已取消 import)。
+const VALID_PLAYLIST_POLICIES = ["user-scoped", "shared-source"];
+
 // 与 backend/src/plugins/host.ts 的 KNOWN_PERMISSIONS 保持一致。
 const KNOWN_PERMISSIONS = [
   "log", "storage", "net", "crypto", "command", "fs", "fs:music", "fs:external",
@@ -91,6 +95,12 @@ function validateManifest(m) {
   if (!Array.isArray(m.capabilities) || m.capabilities.length === 0) return "manifest.capabilities 必须是非空数组";
   for (const c of m.capabilities) if (!VALID_CAPS.includes(c)) return `含非法能力: ${c}`;
   if (!Array.isArray(m.configSchema)) return "manifest.configSchema 必须是数组";
+  // playlistPolicy(可选):声明歌单写入策略时只能是 user-scoped / shared-source。
+  if (m.playlistPolicy !== undefined) {
+    if (!VALID_PLAYLIST_POLICIES.includes(m.playlistPolicy)) {
+      return "manifest.playlistPolicy 非法: " + String(m.playlistPolicy) + "(仅允许 user-scoped / shared-source)";
+    }
+  }
   if (m.permissions !== undefined) {
     if (!Array.isArray(m.permissions)) return "permissions 必须是数组";
     for (const p of m.permissions) {
@@ -170,7 +180,7 @@ async function checkOne(id) {
 
   // 4) 源插件平台类字段双处一致性(核心动态读 platformLabels/sourcePreference/recommendPrefix,
   //    两处不一致会导致「配置了但核心读到旧的」)
-  for (const field of ["platforms", "platformLabels", "sourcePreference", "recommendPrefix"]) {
+  for (const field of ["platforms", "platformLabels", "sourcePreference", "recommendPrefix", "playlistPolicy"]) {
     const a = manifest[field];
     const b = pj[field];
     const na = JSON.stringify(a ?? null);

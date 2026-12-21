@@ -22,6 +22,7 @@ globalThis.__mfPlugin = {
     name: "华为音乐榜单",
     version: "1.2.4",
     type: "recommender",
+    playlistPolicy: "shared-source",
     schedules: true,
     description:
       "抓取华为音乐官方榜单（热歌榜、新歌榜、抖音热门榜、每日推荐、年代热歌榜、公告牌/UK/Melon等32个榜单）并同步到本地库。支持多选榜单，未匹配的歌曲通过在线源补全或外部占位由后端auto-match补全。首页以「本地歌单」分区直接展示已入库榜单，无需导入即可播放。同时支持搜索华为音乐官方歌单（榜单同款接口），可在歌单页与 go-music-dl 一样参与「聚合」搜索或单独搜索并导入，歌单页「筛选歌单」下拉含华为音乐平台。v1.1.1 起支持搜索华为音乐歌曲：既作为歌单导入门禁的同平台核实源（search），也参与歌曲页「聚合」搜索（songSearch）。",

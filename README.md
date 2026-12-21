@@ -23,7 +23,7 @@ MusicFlow（插件化重构分支 [MusicFlow](https://github.com/ray5378/MusicFl
 | [`qq-chart`](plugins/qq-chart) | 1.6.6 | recommender | 抓取QQ音乐巅峰榜（热歌榜、抖音热歌榜、K歌金曲榜等14个榜单）并同步到本地库。支持多选榜单，未匹配歌曲由在线源补全或外部占位后 auto-match 补全；首页以「本地歌单」分区直接展示已入库榜单，无需导入即可播放。
 | [`kugou-chart`](plugins/kugou-chart) | 1.6.6 | recommender | 抓取酷狗排行榜（TOP500、飙升榜、网络红歌榜、DJ热歌榜）并同步到本地库。支持多选榜单，未匹配歌曲由在线源补全或外部占位后 auto-match 补全；首页以「本地歌单」分区直接展示已入库榜单。TOP500 使用 V3 API 一次拉满 500 首。
 | [`netease-chart`](plugins/netease-chart) | 1.6.6 | recommender | 抓取网易云音乐排行榜（热歌榜、飙升榜、新歌榜、原创榜）并同步到本地库。支持多选榜单，未匹配歌曲由在线源补全或外部占位后 auto-match 补全；首页以「本地歌单」分区直接展示已入库榜单，无需导入即可播放。
-| [`playlist-cleaner`](plugins/playlist-cleaner) | 1.0.1 | sync | 一键清理低歌曲数歌单：可设阈值，自动删除歌曲数量低于该值的歌单。支持每日定时自动清理与手动触发。
+| [`playlist-cleaner`](plugins/playlist-cleaner) | 1.0.4 | sync | 仅清理插件残留的共享歌单（owner=system、非 user-scoped 副本、非固定保护），不删除任何用户自建/用户拥有歌单与固定保护歌单；skipRecommendPlaylists 按宿主 protected/user_scoped 标记与身份注册表识别；默认 skipSourcePlaylists=true 下基本为空操作。支持每日定时自动清理与手动触发。
 
 > 插件运行于 **QuickJS 沙箱**（需要 MusicFlow ≥ 1.3.0 的沙箱运行时，见 manifest 的 `minAppVersion`）。
 

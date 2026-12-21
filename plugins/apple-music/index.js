@@ -40,6 +40,7 @@ globalThis.__mfPlugin = {
     name: "Apple Music 榜单",
     version: "1.1.2",
     type: "recommender",
+    playlistPolicy: "shared-source",
     schedules: true,
     description:
       "抓取 Apple Music 官方榜单并同步到本地库，支持「直连」与「go-music-dl」两个榜单来源：直连来源含每日热门歌曲（charts API）、每周热门 100 首（大陆/全球/香港/韩/日/美，官方歌单 ID 永久固定）、城市 Top 25、热门歌单排行（官方 RSS 每日动态排名）；gmdl 来源含中国内地/中国香港/中国台湾/美国/日本/韩国/英国/新加坡 8 个地区 Top 100（经 go-music-dl 拉取）。歌曲自带标题/歌手/专辑/时长，门禁四维核实有料可核。首页以「本地歌单」分区直接展示已入库榜单，无需导入即可播放。同时支持搜索 Apple Music 官方歌单与歌曲：歌单页/歌曲页「聚合」搜索或单独搜索并导入，歌曲搜索同时作为歌单导入门禁的同平台核实源。",

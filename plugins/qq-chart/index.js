@@ -18,6 +18,7 @@ globalThis.__mfPlugin = {
     name: "QQ音乐榜单",
     version: "1.8.2",
     type: "recommender",
+    playlistPolicy: "shared-source",
     schedules: true,
     description:
       "通过 go-music-dl 拉取 QQ 音乐排行榜（热歌榜、飙升榜、新歌榜等）并同步到本地库。支持多选榜单，歌曲按指纹去重，未匹配的条目由后端 auto-match 经 gmdl 补全为可播。首页以「本地歌单」分区展示，无需导入即可播放。",

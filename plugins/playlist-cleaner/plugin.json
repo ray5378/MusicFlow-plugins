@@ -3,7 +3,7 @@
   "name": "歌单清理",
   "version": "1.0.4",
   "type": "sync",
-  "description": "一键清理低歌曲数歌单：可设置阈值，自动删除歌曲数量低于该值的歌单。支持每日定时自动清理和手动触发。",
+  "description": "清理插件残留的共享歌单：仅删除插件生成的共享歌单中歌曲数低于阈值的条目（owner=system、非用户级副本、非固定保护），不会删除任何用户自建或用户拥有的歌单，也不会删除固定推荐/用户级歌单副本。支持每日定时自动清理和手动触发。",
   "capabilities": [
     "playlistCleanup"
   ],
@@ -25,41 +25,41 @@
       "type": "number",
       "default": 5,
       "required": true,
-      "help": "歌单歌曲数量小于或等于此值时会被清理删除。例如输入 5 会删除所有歌曲数 ≤ 5 的歌单。"
+      "help": "歌单歌曲数量小于或等于此值时会被清理删除。仅作用于可清理的插件共享歌单（owner=system、非 user-scoped 副本、非固定保护）；用户自建歌单与固定保护歌单永远不会被删除。"
     },
     {
       "key": "skipSourcePlaylists",
       "label": "跳过平台同步歌单",
       "type": "switch",
       "default": true,
-      "help": "开启后，会跳过由平台插件（如 go-music-dl）同步来的歌单，只清理本地生成的歌单。"
+      "help": "开启后，会跳过由平台/插件同步的歌单（source_plugin 非空）。宿主视图内全部为插件托管/共享歌单，默认开启时清理基本为空操作；关闭后才可能清理残留的插件共享歌单。"
     },
     {
       "key": "skipRecommendPlaylists",
       "label": "跳过推荐歌单",
       "type": "switch",
       "default": true,
-      "help": "开启后，会跳过每日推荐、本地推荐等系统推荐歌单，只清理其他歌单。"
+      "help": "开启后，会跳过固定推荐与用户级歌单副本（按宿主 protected/user_scoped 标记与身份注册表识别，不再只依赖旧 id 前缀）。"
     }
   ],
   "schedules": true,
   "i18n": {
     "en": {
       "name": "Playlist Cleaner",
-      "description": "Clean up low-song playlists in one click: set a minimum song-count threshold to automatically delete playlists with fewer songs. Supports skipping platform-synced and recommended playlists, with daily scheduled cleanup or manual triggering.",
+      "description": "Clean up leftover shared playlists created by plugins: only plugin-generated shared playlists (owner=system, non user-scoped copies, non protected) whose song count is at or below the threshold are deleted. User-created or user-owned playlists and fixed/protected playlists are never deleted. Supports daily scheduled cleanup or manual triggering.",
       "groups": {},
       "fields": {
         "minSongs": {
           "label": "Min song count",
-          "help": "Playlists whose song count is less than or equal to this value are cleaned up/deleted. For example, entering 5 deletes every playlist with ≤ 5 songs."
+          "help": "Playlists whose song count is less than or equal to this value are cleaned up/deleted. Only applies to cleanable plugin shared playlists (owner=system, non user-scoped copies, non protected); user-created and fixed/protected playlists are never deleted."
         },
         "skipSourcePlaylists": {
           "label": "Skip platform-synced playlists",
-          "help": "When on, playlists synced by platform plugins (such as go-music-dl) are skipped and only locally generated playlists are cleaned."
+          "help": "When on, playlists synced by platform/plugin plugins (non-empty source_plugin) are skipped. The host list view only contains plugin-managed/shared playlists, so with this on by default cleanup is effectively a no-op; turn it off to clean leftover plugin shared playlists."
         },
         "skipRecommendPlaylists": {
           "label": "Skip recommended playlists",
-          "help": "When on, system recommendation playlists such as daily and local recommendations are skipped; only other playlists are cleaned."
+          "help": "When on, fixed recommendation and user-scoped playlist copies are skipped (recognized by host protected/user_scoped markers and the identity registry, no longer only legacy id prefixes)."
         },
         "scheduleEnabled": {
           "label": "Participate in daily scheduled sync",

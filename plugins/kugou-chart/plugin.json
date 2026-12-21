@@ -3,6 +3,7 @@
   "name": "酷狗榜单",
   "version": "1.8.2",
   "type": "recommender",
+  "playlistPolicy": "shared-source",
   "description": "通过 go-music-dl 拉取酷狗排行榜（TOP500、飙升榜、新歌榜等）并同步到本地库。支持多选榜单，歌曲按指纹去重，未匹配的条目由后端 auto-match 经 gmdl 补全为可播。首页以「本地歌单」分区展示，无需导入即可播放。",
   "capabilities": [
     "localPlatformRecommend"

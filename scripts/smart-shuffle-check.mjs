@@ -50,6 +50,7 @@ const CLEANUP_DEFENSIVE_PATTERNS = [
   { re: /\.user_scoped\b/, label: "user_scoped" },
   { re: /\.plugin_logical_id\b/, label: "plugin_logical_id" },
   { re: /\.owner_id\b/, label: "owner_id" },
+  { re: /\.owner_is_system\b/, label: "owner_is_system" },
 ];
 
 // 生成歌单自行打乱顺序的抽样白名单：插件 id → 理由（必须非空，排序应交给核心 buildOrder）。

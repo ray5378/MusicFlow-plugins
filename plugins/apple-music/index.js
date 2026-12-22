@@ -25,7 +25,12 @@
 //
 //  通用能力契约(SPEC §1.6.3):库内匹配先 host.songs.match(核心 v2.3.9+),
 //  matchLocal 仅作旧宿主回退;host.sources.complete 必须透传 album+duration;
-//  search 能力作为导入门禁的同平台核实源(crossVerifySongs)。
+//  search 能力仅用于手动搜索/手动导入门禁的同平台核实(crossVerifySongs),
+//  不得作为后台自动匹配的通用搜索源(manifest.backgroundMatch=false,核心候选链会排除)。
+//
+//  上游节流(2026-12-22):Apple Music API 对短时间大量请求会返回 429。manifest 声明
+//  httpMinIntervalMs=400,宿主 host.http 会按插件串行排队并保证相邻请求间隔 ≥400ms;
+//  runDailyJob 遇到 429 立即结束本轮剩余任务(不硬撞),留待下次每日定时同步。
 //
 //  沙箱契约(QuickJS VM 内运行,拿不到 Node 能力):
 //    - 纯 JS 脚本:globalThis.__mfPlugin = { manifest, create(host) };
@@ -38,8 +43,10 @@ globalThis.__mfPlugin = {
   manifest: {
     id: "apple-music",
     name: "Apple Music 榜单",
-    version: "1.1.2",
+    version: "1.1.3",
     type: "recommender",
+    backgroundMatch: false,
+    httpMinIntervalMs: 400,
     playlistPolicy: "shared-source",
     schedules: true,
     description:
@@ -379,6 +386,11 @@ globalThis.__mfPlugin = {
         // token 轮换/失效 → 强制重抓一次并重试
         token = await getApiToken(true);
         r = await host.http(url, { method: "GET", headers: reqHeaders(token), timeout: 15000 });
+      }
+      if (r.status === 429) {
+        var ra = "";
+        try { ra = (r.headers && (r.headers["retry-after"] || r.headers["Retry-After"])) || ""; } catch (e) { ra = ""; }
+        throw new Error("Apple Music API HTTP 429(限流" + (ra ? ", Retry-After=" + ra : "") + "): " + path);
       }
       if (!r.ok) throw new Error("Apple Music API HTTP " + (r.status == null ? "?" : r.status) + ": " + path);
       try { return JSON.parse(r.body); } catch (e) { throw new Error("Apple Music API JSON 解析失败: " + (e.message || e)); }
@@ -756,8 +768,13 @@ globalThis.__mfPlugin = {
       var totalEntries = 0, totalMatched = 0, totalOnline = 0, totalExternal = 0;
       var successCount = 0, taskCount = 0;
       var syncedCids = {}; // 本轮已成功同步的固定榜单 cid(供热门排行去重)
+      var rateLimited = false; // 遇到上游 429 立即结束本轮剩余任务,不硬撞
+      function isRateLimitedError(e) {
+        var msg = String((e && e.message) || e || "");
+        return /429|限流/.test(msg);
+      }
 
-      for (var i = 0; i < chartIds.length; i++) {
+      for (var i = 0; i < chartIds.length && !rateLimited; i++) {
         var cid = chartIds[i];
         var meta = CHARTS[cid];
         if (!meta) { host.log("Apple Music 未知榜单 " + cid + ",跳过"); continue; }
@@ -794,7 +811,7 @@ globalThis.__mfPlugin = {
             // 动态热门歌单排行:RSS 取前 N 个官方歌单,逐一拉曲同步(排行位次=稳定歌单 id)
             var n = Math.min(Math.max(parseInt(config.hotPlaylistCount, 10) || 10, 1), 30);
             var hot = await fetchHotPlaylists(n);
-            for (var h = 0; h < hot.length; h++) {
+            for (var h = 0; h < hot.length && !rateLimited; h++) {
               var hp = hot[h];
               taskCount++;
               // 与固定榜单同一歌单 → 收敛到固定榜单本地 id;该榜本轮已同步过则直接跳过
@@ -827,6 +844,10 @@ globalThis.__mfPlugin = {
                 host.log("Apple Music 热门#" + hp.rank + "「" + dispName + "」同步 " + processed.entries.length + " 首(本地匹配 " + processed.matched + ", 在线补全 " + processed.online + ", 待补全 " + processed.external + ")" + (mappedCid ? " [并入固定榜单 " + mappedCid + "]" : ""));
               } catch (e) {
                 host.log("Apple Music 热门#" + hp.rank + "「" + dispName + "」同步失败: " + (e.message || e));
+                if (isRateLimitedError(e)) {
+                  rateLimited = true;
+                  host.log("Apple Music 触发 429 限流,本轮提前结束,剩余热门歌单留待下次每日同步");
+                }
               }
             }
             continue;
@@ -856,9 +877,13 @@ globalThis.__mfPlugin = {
         } catch (e) {
           taskCount++;
           host.log("Apple Music " + (meta.name || cid) + " 同步失败: " + (e.message || e));
+          if (isRateLimitedError(e)) {
+            rateLimited = true;
+            host.log("Apple Music 触发 429 限流,本轮提前结束,剩余榜单留待下次每日同步");
+          }
         }
       }
-      var summary = "Apple Music 榜单同步完成: " + successCount + "/" + taskCount + " 个任务, 共 " + totalEntries + " 首, 本地匹配 " + totalMatched + " 首, 在线补全 " + totalOnline + " 首, 待补全 " + totalExternal + " 首";
+      var summary = "Apple Music 榜单同步完成: " + successCount + "/" + taskCount + " 个任务, 共 " + totalEntries + " 首, 本地匹配 " + totalMatched + " 首, 在线补全 " + totalOnline + " 首, 待补全 " + totalExternal + " 首" + (rateLimited ? "(上游 429 限流,已提前结束本轮)" : "");
       host.log(summary);
       return summary;
       },

@@ -57,7 +57,7 @@ function reset() {
   mkPlugin(
     "fx-cleanup",
     { type: "sync", capabilities: ["playlistCleanup"] },
-    `return { runDailyJob: async () => { const rows = await host.playlists.list(); for (const pl of rows) { if (pl.protected || pl.user_scoped || pl.plugin_logical_id || !pl.owner_id || !pl.source_plugin) continue; await host.playlists.delete(pl.id); } } };`,
+    `return { runDailyJob: async () => { const rows = await host.playlists.list(); for (const pl of rows) { if (pl.protected || pl.user_scoped || pl.plugin_logical_id || !pl.owner_id || !pl.owner_is_system || !pl.source_plugin) continue; await host.playlists.delete(pl.id); } } };`,
   );
   mkPlugin(
     "fx-readonly",

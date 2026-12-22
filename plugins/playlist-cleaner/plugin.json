@@ -1,7 +1,7 @@
 {
   "id": "playlist-cleaner",
   "name": "歌单清理",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "type": "sync",
   "description": "清理插件残留的共享歌单：仅删除插件生成的共享歌单中歌曲数低于阈值的条目（owner=system、非用户级副本、非固定保护），不会删除任何用户自建或用户拥有的歌单，也不会删除固定推荐/用户级歌单副本。支持每日定时自动清理和手动触发。",
   "capabilities": [
@@ -17,7 +17,7 @@
     "playlists:write"
   ],
   "author": "MusicFlow",
-  "downloadUrl": "https://github.com/ray5378/MusicFlow-plugins/releases/download/playlist-cleaner-v1.0.4/playlist-cleaner.tar.gz",
+  "downloadUrl": "https://github.com/ray5378/MusicFlow-plugins/releases/download/playlist-cleaner-v1.0.5/playlist-cleaner.tar.gz",
   "configSchema": [
     {
       "key": "minSongs",

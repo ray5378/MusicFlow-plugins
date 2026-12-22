@@ -18,7 +18,7 @@ globalThis.__mfPlugin = {
   manifest: {
     id: "playlist-cleaner",
     name: "歌单清理",
-    version: "1.0.4",
+    version: "1.0.5",
     type: "sync",
     schedules: true,
     description:
@@ -142,8 +142,11 @@ globalThis.__mfPlugin = {
       if (playlist.user_scoped === 1 || playlist.user_scoped === true || playlist.user_scoped === "1") return false;
       if (playlist.plugin_logical_id) return false;
       if (!isSourcePlaylist(playlist)) return false;
-      // owner=system：共享歌单归属系统（管理员）；缺失/空归属一律不删
+      // owner=system：共享歌单归属系统（管理员）；缺失/空归属一律不删。
       if (playlist.owner_id === undefined || playlist.owner_id === null || playlist.owner_id === "") return false;
+      // 宿主返回 owner_is_system 标记时必须为真；缺失该标记(旧宿主)一律不删(失败关闭)。
+      const ownerIsSystem = playlist.owner_is_system;
+      if (!(ownerIsSystem === 1 || ownerIsSystem === true || ownerIsSystem === "1")) return false;
       return true;
     }
 

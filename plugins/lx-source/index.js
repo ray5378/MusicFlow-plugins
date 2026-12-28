@@ -33,7 +33,7 @@ globalThis.__mfPlugin = {
   manifest: {
     id: "lx-source",
     name: "洛雪音源",
-    version: "1.2.17",
+    version: "1.2.18",
     type: "source",
     description:
       "洛雪(LX Music)音源内联运行时(纯取链):把你自己的洛雪音源 .js 直接放进 MusicFlow 沙箱执行," +
@@ -209,8 +209,8 @@ globalThis.__mfPlugin = {
       "### 配置\n- 音源列表:一行一个(点 + 添加行、✕ 删除行),每行是 URL 或本地文件名(可带「显示名=...」);旧版分号分隔格式仍兼容;\n" +
       "- 音质档、超时、最大音源数;\n" +
       "- 回退:音源报错 / 无链自动回退到下一个可用音源(可分别开关)。\n\n" +
-      "### 失败可见\n下载失败、语法错、顶层抛错(如要求去官网下载新版)、未注册任何源、取链 403/超时,\n" +
-      "都会给出原文与脚本位置,并记录回退轨迹,绝不静默返回空结果。\n\n" +
+      "### 失败可见\n下载失败、语法错、顶层抛错(如要求去官网下载新版)、取链 403/超时,\n" +
+      "都会给出原文与脚本位置,并记录回退轨迹,绝不静默返回空结果;「已加载但未注册任何源」只作提示,不判为报错/不触发监控通知。\n\n" +
       "### 音源 URL 与「已加载但未注册任何源」\n" +
       "音源 URL 一律用 https://raw.githubusercontent.com/<owner>/<repo>/<分支>/<路径> 直链:" +
       "实测部分内网环境可达 raw.githubusercontent.com 但不可达 cdn.jsdelivr.net,用 jsdelivr 会直接「音源下载失败」。\n" +
@@ -258,8 +258,9 @@ globalThis.__mfPlugin = {
           "usually because the source needs a browser environment (window/document/localStorage) or runtime config pushed by the host.\n" +
           "Read the (state=…,handlers=N,net=M) diagnostic suffix in the Test result: handlers=0 with net=0 means no lx listener was attached at all; " +
           "handlers>0 means the script ran but registration is blocked on network or host capabilities; net>0 means the sandbox network bridge works.\n\n" +
-          "### Failure visibility\nDownload errors, syntax errors, top-level throws, sources registering nothing, " +
-          "403/timeouts are all reported with the original message; silent empty results never happen.",
+          "### Failure visibility\nDownload errors, syntax errors, top-level throws, 403/timeouts are all reported with the " +
+          "original message; silent empty results never happen. 'Loaded but no sources registered' is informational only " +
+          "and does not raise an error or monitoring alert.",
       },
     },
   },
@@ -1316,29 +1317,24 @@ globalThis.__mfPlugin = {
         }
       },
       async health() {
-        // 口径与 test() 对齐:全量加载,不受 maxSources 限制。只扫前 N 个会把后面
-        // 其实可用的音源漏掉,导致 status 被误判成 down(这是 status 约定里的错报)。
+        // 口径:全量加载,不受 maxSources 限制;只数 state==="error"(加载出错)为失败并触发监控通知。
+        // "ready_no_sources"(注册无源)与未配置音源均不算报错,避免把「加载成功但没注册源」误报成插件故障。
         const items = await effectiveSources();
         const list = await loadAll(items);
         const readyCount = list.filter((r) => r.state === "ready").length;
-        // 核心 plugins/health.ts pingPlugin() 只认 {status: ok|degraded|down},缺字段会被判「未监控」:
-        // 无音源=degraded(配置缺失),全就绪=ok,部分就绪=degraded,全部失败=down。
-        // 原 ok/items/message 字段保持不变,向后兼容已有调用方。
         const noSrcCount = list.filter((r) => r.state === "ready_no_sources").length;
         const errCount = list.filter((r) => r.state === "error").length;
-        const status = list.length === 0 ? "degraded" : readyCount === 0 ? "down" : readyCount === list.length ? "ok" : "degraded";
+        // 核心 plugins/health.ts pingPlugin() 只认 {status: ok|degraded|down},缺字段会被判「未监控」:
+        // 无加载出错=ok(注册无源/空配置亦不报错),有加载出错=degraded/down(通知告警)。
+        const status = errCount === 0 ? "ok" : readyCount + noSrcCount === 0 ? "down" : "degraded";
         return {
           status: status,
-          ok: list.length > 0 && list.every((r) => r.state === "ready"),
+          ok: errCount === 0,
           items: list.map((r) => ({ name: r.name, version: r.version, author: r.author, origin: r.origin, state: r.state, error: r.error, len: r.len, sources: r.sources, actions: r.actions, handlers: r.handlers, netHits: r.netHits })),
           message:
             list.length === 0
               ? "未配置任何音源:请在「音源列表」里添加至少一个 .js URL 或本地文件名。"
-              // 失败 = 总数 - 就绪(含 ready_no_sources);只数 state==="error" 会出现
-              // 「14 个音源,就绪 7 个,失败 5 个」这种 7+5≠14 的自相矛盾文案。
-              // 括号里把两类失败拆开,三项相加恒等于总数。
-              : list.length + " 个音源,就绪 " + readyCount + " 个,失败 " + (list.length - readyCount) +
-                " 个(注册无源 " + noSrcCount + " 个 / 加载出错 " + errCount + " 个)。",
+              : list.length + " 个音源,就绪 " + readyCount + " 个,注册无源 " + noSrcCount + " 个,加载出错 " + errCount + " 个。",
         };
       },
 
@@ -1370,6 +1366,7 @@ globalThis.__mfPlugin = {
           };
 
           const okList = [];
+          const noSrcList = [];
           const badList = [];
           // 显式测试:force 绕开「已完成结果」做一次真实重检(仍共享在途去重)。
           // health() 走非 force —— 那是周期自检,复用缓存即可,不再每次全量重载。
@@ -1377,6 +1374,7 @@ globalThis.__mfPlugin = {
           for (let i = 0; i < all.length; i++) {
             const rec = all[i];
             if (rec.state === "ready") okList.push({ no: i + 1, rec: rec });
+            else if (rec.state === "ready_no_sources") noSrcList.push({ no: i + 1, rec: rec });
             else badList.push({ no: i + 1, rec: rec, target: items[i].target });
           }
 
@@ -1413,20 +1411,25 @@ globalThis.__mfPlugin = {
               return b.no + ". " + brief(r.name || r.origin || b.target, 24) + " → " + briefErr(r.error || "未注册任何源(原因未知)", 80, 20) + " " + diag;
             });
 
-          const head = "共 " + items.length + " 个音源:可用 " + okList.length + " 个,不可用 " + badList.length + " 个。";
+          const head = "共 " + items.length + " 个音源:可用 " + okList.length + " 个,注册无源 " + noSrcList.length + " 个,加载出错 " + badList.length + " 个。";
           // 每侧最多列 15 条,超出的用「另有 X 个…未显示」点明并被日志兜住,
           // 避免以前那种「整段静默消失 / 无提示硬截断」。
           const LIST_MAX = 15;
           const moreNote = (total, shown, label) => (total > shown ? " …另有 " + (total - shown) + " 个" + label + "未显示(详见服务端日志)" : "");
           const build = (cap, useBriefOk) => {
             const bl = badList.length
-              ? "不可用 " + badList.length + " 个:" + badItems.slice(0, cap).join(" | ") + moreNote(badList.length, cap, "不可用")
+              ? "加载出错 " + badList.length + " 个:" + badItems.slice(0, cap).join(" | ") + moreNote(badList.length, cap, "加载出错")
+              : "";
+            const nl = noSrcList.length
+              ? "注册无源(仅提示,不计报错) " + noSrcList.length + " 个:" +
+                noSrcList.slice(0, cap).map((b) => b.no + ". " + brief(b.rec.name || b.rec.origin || items[b.no - 1].target, 24)).join(" | ") +
+                moreNote(noSrcList.length, cap, "注册无源")
               : "";
             const shownOk = useBriefOk ? okBriefItems : okItems;
             const ol = okList.length
               ? "可用 " + okList.length + (useBriefOk ? " 个(摘要):" : " 个:") + shownOk.slice(0, cap).join(" | ") + moreNote(okList.length, cap, "可用")
               : "";
-            return head + (bl ? "\n" + bl : "") + (ol ? "\n" + ol : "");
+            return head + (bl ? "\n" + bl : "") + (nl ? "\n" + nl : "") + (ol ? "\n" + ol : "");
           };
 
           // 降级顺序:15 条明细 -> 8 条明细 -> 可用侧再压缩成纯名称 -> 兜底截断
@@ -1436,7 +1439,7 @@ globalThis.__mfPlugin = {
           if (message.length > 1200) message = message.slice(0, 1199) + "…";
 
           log("test 完成: " + head);
-          return { success: okList.length > 0, message: message };
+          return { success: badList.length === 0, message: message };
         } catch (e) {
           const msg = String((e && e.message) || e);
           log("test 异常: " + msg);

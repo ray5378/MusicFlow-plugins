@@ -1,7 +1,7 @@
 {
   "id": "soda-chart",
   "name": "汽水音乐榜单",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "type": "recommender",
   "playlistPolicy": "shared-source",
   "description": "通过 go-music-dl 拉取汽水音乐排行榜（热歌榜、飙升榜、新歌榜等）并同步到本地库。支持多选榜单，歌曲按指纹去重，未匹配的条目由后端 auto-match 经 gmdl 补全为可播。首页以「本地歌单」分区展示，无需导入即可播放。",
@@ -23,7 +23,7 @@
   "recommendCacheTtlSeconds": 120,
   "author": "ray5378",
   "homepage": "https://github.com/ray5378/MusicFlow-plugins",
-  "downloadUrl": "https://github.com/ray5378/MusicFlow-plugins/releases/download/soda-chart-v1.0.2/soda-chart.tar.gz",
+  "downloadUrl": "https://github.com/ray5378/MusicFlow-plugins/releases/download/soda-chart-v1.1.0/soda-chart.tar.gz",
   "configSchema": [
     {
       "key": "baseUrl",
@@ -214,9 +214,24 @@
       "type": "switch",
       "default": false,
       "help": "打开后，MusicFlow 每次启动/重启会补拉一次本插件的歌单（适合榜单类插件保持最新）。"
+    },
+    {
+      "key": "syncCronEnabled",
+      "label": "启用自定义 cron 定时同步",
+      "group": "schedule",
+      "type": "switch",
+      "default": false,
+      "help": "打开后按下方 cron 表达式定时执行本插件的同步。这是本插件自己的定时，与系统设置里的「每日定时同步」全局任务相互独立：不受其执行时刻和总开关影响，也不替代原来的「参与每日定时同步」开关。默认关闭。"
+    },
+    {
+      "key": "syncCronExpr",
+      "label": "cron 表达式（自定义定时）",
+      "group": "schedule",
+      "type": "text",
+      "help": "标准 5 段 cron：分 时 日 月 周（服务器本地时区，分钟粒度）。例：0 4 * * *（每天 04:00）。支持 *、*/n、a、a-b、a-b/n 和逗号列表；不支持 ? L W # 与英文别名。仅在上方开关打开后生效；保存时会校验，非法表达式无法保存。"
     }
   ],
-  "documentation": "### 功能介绍\n通过 go-music-dl 拉取汽水音乐排行榜并同步到本地音乐库，支持多选榜单，歌曲按指纹去重。首页「本地歌单」分区直接展示已入库榜单，无需导入即可播放。\n\n### 配置说明\n- 填写 go-music-dl 服务地址；\n- 选择要同步的榜单，可以多选；\n- 配置首页展示数量与排序。",
+  "documentation": "### 功能介绍\n通过 go-music-dl 拉取汽水音乐排行榜并同步到本地音乐库，支持多选榜单，歌曲按指纹去重。首页「本地歌单」分区直接展示已入库榜单，无需导入即可播放。\n\n### 配置说明\n- 填写 go-music-dl 服务地址；\n- 选择要同步的榜单，可以多选；\n- 配置首页展示数量与排序。\n\n### 自定义 cron 定时同步（与全局每日定时任务的区别）\n本插件除了参与系统设置里的「每日定时同步」全局任务（每天定点，受全局总开关与「参与每日定时同步」开关控制）外，还支持**本插件自己的 cron 定时**：在插件配置页「定时同步」分组打开「启用自定义 cron 定时同步」并填写 cron 表达式即可。\n- 两者**相互独立**：不受系统设置里的全局每日时刻与总开关影响，也不替代「参与每日定时同步」；同一分钟撞车时由任务串行锁跳过第二次。\n- cron 为标准 5 段（分 时 日 月 周，服务器本地时区，分钟粒度），如 `0 4 * * *` 表示每天 04:00；不支持 `? L W #` 与英文别名。\n- 到点复用宿主任务通道执行 `runDailyJob`（串行、任务落库、失败重试/熔断）；首次开启只登记基线，关闭后重新打开不补跑；表达式非法无法保存。",
   "i18n": {
     "en": {
       "name": "Soda Music Charts",
@@ -286,9 +301,17 @@
         "runOnBoot": {
           "label": "Fetch once on container startup",
           "help": "When on, MusicFlow will fetch this plugin playlists once on every start/restart."
+        },
+        "syncCronEnabled": {
+          "label": "Enable custom cron sync",
+          "help": "When on, syncs this plugin on the cron expression below. This is a per-plugin schedule, independent of the global \"Daily Scheduled Sync\" in system settings: it is not affected by the global time or master switch, and does not replace the \"Participate in daily scheduled sync\" switch. Off by default."
+        },
+        "syncCronExpr": {
+          "label": "Cron expression (custom schedule)",
+          "help": "Standard 5-field cron: minute hour day month weekday (server local time, minute granularity). Example: 0 4 * * * (04:00 daily). Supports *, */n, a, a-b, a-b/n and comma lists; ? L W # and English aliases are not supported. Only takes effect when the switch above is on; validated on save, invalid expressions cannot be saved."
         }
       },
-      "documentation": "### Features\nFetches Soda Music top charts via go-music-dl and syncs them into the local library. Multi-select charts, fingerprint-based dedup, unmatched tracks backfilled by backend auto-match through gmdl. Shown in the \"Local Playlists\" section on the home page."
+      "documentation": "### Features\nFetches Soda Music top charts via go-music-dl and syncs them into the local library. Multi-select charts, fingerprint-based dedup, unmatched tracks backfilled by backend auto-match through gmdl. Shown in the \"Local Playlists\" section on the home page.\n\n### Custom cron sync (different from the global daily scheduled task)\nBesides the global \"Daily Scheduled Sync\" in system settings (fixed daily time, controlled by the global master switch and the \"Participate in daily scheduled sync\" switch), this plugin also supports **its own cron schedule**: enable \"Enable custom cron sync\" and fill in a cron expression under the \"Scheduling\" group on the plugin config page.\n- The two are **independent**: this schedule is not affected by the global daily time or master switch, and does not replace \"Participate in daily scheduled sync\"; if both fire in the same minute, the per-plugin job lock skips the second run.\n- Standard 5-field cron (minute hour day month weekday, server local time, minute granularity), e.g. `0 4 * * *` means 04:00 daily; `? L W #` and English aliases are not supported.\n- Fires the plugin's `runDailyJob` through the host task channel (serial lock, task persistence, retry/circuit-breaker); first enable only records a baseline, re-enabling after off does not catch up, and invalid expressions cannot be saved."
     }
   }
 }

@@ -1770,7 +1770,7 @@ function DailySnapshot(host) {
 var MANIFEST = {
   id: "daily-rec-platform",
   name: "平台账号每日推荐",
-  version: "1.2.2",
+  version: "1.3.0",
   type: "recommender",
   playlistPolicy: "user-scoped",
   description: "拉取网易云音乐、QQ 音乐与酷狗音乐的「每日推荐」，经库内严格匹配后产出每平台 2 张歌单（今日带日期 + 近 7 天历史滚动并集）。支持扫码登录绑定账号（网易云二维码 URL + QQ/酷狗官方二维码图），凭据只存宿主 host.storage、日志仅指纹。选源强制门禁：本地匹配(host.songs.match)未命中才走跨插件在线源补全（透传 album+duration），绝不自行拼接在线播放 URL。",
@@ -1929,14 +1929,30 @@ var MANIFEST = {
       default: 7,
       group: "history",
       help: "历史日推歌单聚合最近 N 天的每日推荐快照（1-30，默认 7）；下次生成历史日推时生效。"
+    },
+    {
+      "key": "syncCronEnabled",
+      "label": "启用自定义 cron 定时同步",
+      "group": "schedule",
+      "type": "switch",
+      "default": false,
+      "help": "打开后按下方 cron 表达式定时执行本插件的同步。这是本插件自己的定时，与系统设置里的「每日定时同步」全局任务相互独立：不受其执行时刻和总开关影响，也不替代原来的「参与每日定时同步」开关。默认关闭。"
+    },
+    {
+      "key": "syncCronExpr",
+      "label": "cron 表达式（自定义定时）",
+      "group": "schedule",
+      "type": "text",
+      "help": "标准 5 段 cron：分 时 日 月 周（服务器本地时区，分钟粒度）。例：0 4 * * *（每天 04:00）。支持 *、*/n、a、a-b、a-b/n 和逗号列表；不支持 ? L W # 与英文别名。仅在上方开关打开后生效；保存时会校验，非法表达式无法保存。"
     }
   ],
-  documentation: "### 功能介绍\n拉取网易云音乐与 QQ 音乐的「每日推荐」，匹配本地音乐库后产出歌单：\n- 今日歌单：`网易云音乐/QQ音乐 每日推荐 <日期>`（歌单 id 固定不变，名字每日带日期更新）\n- 历史日推：最近 7 天并集去重（新→旧），昨日今日歌单并入历史后删除\n\n### 扫码登录\n在插件配置页点「绑定网易云音乐账号」「绑定QQ音乐账号」「绑定酷狗音乐账号」分别弹出对应平台的二维码（网易云为登录链接由服务端渲染成二维码，QQ/酷狗为官方二维码图）。扫码确认后凭据加密存于 MusicFlow 本机（host.storage），日志只显示指纹（前 6 位+长度），解绑即删。不提供密码登录。\n\n### 选源与门禁\n三级全部强制门禁：① 本地库匹配（host.songs.match，歌名/歌手/时长/专辑四维评分）→ ② WebDAV 同源 → ③（可选，默认关）跨插件在线源补全，调用时透传专辑与时长供宿主四维核实。本插件绝不自行拼接在线播放 URL。\n\n### 隐私与合规\n仅供个人自用；本插件直连平台官方接口，无任何外部中转服务。凭据只保存在你自己的 MusicFlow 实例中。",
+  documentation: "### 功能介绍\n拉取网易云音乐与 QQ 音乐的「每日推荐」，匹配本地音乐库后产出歌单：\n- 今日歌单：`网易云音乐/QQ音乐 每日推荐 <日期>`（歌单 id 固定不变，名字每日带日期更新）\n- 历史日推：最近 7 天并集去重（新→旧），昨日今日歌单并入历史后删除\n\n### 扫码登录\n在插件配置页点「绑定网易云音乐账号」「绑定QQ音乐账号」「绑定酷狗音乐账号」分别弹出对应平台的二维码（网易云为登录链接由服务端渲染成二维码，QQ/酷狗为官方二维码图）。扫码确认后凭据加密存于 MusicFlow 本机（host.storage），日志只显示指纹（前 6 位+长度），解绑即删。不提供密码登录。\n\n### 选源与门禁\n三级全部强制门禁：① 本地库匹配（host.songs.match，歌名/歌手/时长/专辑四维评分）→ ② WebDAV 同源 → ③（可选，默认关）跨插件在线源补全，调用时透传专辑与时长供宿主四维核实。本插件绝不自行拼接在线播放 URL。\n\n### 隐私与合规\n仅供个人自用；本插件直连平台官方接口，无任何外部中转服务。凭据只保存在你自己的 MusicFlow 实例中。\n\n### 自定义 cron 定时同步（与全局每日定时任务的区别）\n本插件除了参与系统设置里的「每日定时同步」全局任务（每天定点，受全局总开关与「参与每日定时同步」开关控制）外，还支持**本插件自己的 cron 定时**：在插件配置页「定时同步」分组打开「启用自定义 cron 定时同步」并填写 cron 表达式即可。\n- 两者**相互独立**：不受系统设置里的全局每日时刻与总开关影响，也不替代「参与每日定时同步」；同一分钟撞车时由任务串行锁跳过第二次。\n- cron 为标准 5 段（分 时 日 月 周，服务器本地时区，分钟粒度），如 `0 4 * * *` 表示每天 04:00；不支持 `? L W #` 与英文别名。\n- 到点复用宿主任务通道执行 `runDailyJob`（串行、任务落库、失败重试/熔断）；首次开启只登记基线，关闭后重新打开不补跑；表达式非法无法保存。",
   i18n: {
     en: {
       name: "Platform Account Daily Recommendations",
       description: "Fetches personal Daily Recommendations from NetEase Cloud Music, QQ Music and KuGou Music, matches them strictly against the local library, and produces 2 playlists per platform (dated daily + rolling history of the last N days, configurable). Supports QR-code login binding; credentials stay in host.storage with fingerprint-only logs. Source selection enforces the library-match gate before optional cross-plugin online completion (album+duration passed through); never builds online stream URLs itself.",
-      groups: { bind: "Account Binding", match: "Matching", home: "Home Cards", history: "History" },
+      groups: { bind: "Account Binding", match: "Matching", home: "Home Cards", history: "History",
+        "schedule": "Scheduling" },
       fields: {
         bindNetease: {
           label: "Bind NetEase Cloud Music account",
@@ -2005,9 +2021,17 @@ var MANIFEST = {
         kugouHistoryHomePosition: {
           label: "KuGou history home position",
           help: "Home card position (integer starting at 1, smaller is higher); saving is rejected when another card occupies the same position."
+        },
+        "syncCronEnabled": {
+          "label": "Enable custom cron sync",
+          "help": "When on, syncs this plugin on the cron expression below. This is a per-plugin schedule, independent of the global \"Daily Scheduled Sync\" in system settings: it is not affected by the global time or master switch, and does not replace the \"Participate in daily scheduled sync\" switch. Off by default."
+        },
+        "syncCronExpr": {
+          "label": "Cron expression (custom schedule)",
+          "help": "Standard 5-field cron: minute hour day month weekday (server local time, minute granularity). Example: 0 4 * * * (04:00 daily). Supports *, */n, a, a-b, a-b/n and comma lists; ? L W # and English aliases are not supported. Only takes effect when the switch above is on; validated on save, invalid expressions cannot be saved."
         }
       },
-      documentation: "### Features\nFetches personal Daily Recommendations from NetEase Cloud Music / QQ Music / KuGou Music and produces playlists after strict local-library matching:\n- Daily playlist: `<Platform> Daily Recommendations <date>` (fixed playlist id; the name carries today's date and is updated daily)\n- History: union of the last N days (configurable, default 7), deduplicated (newest first); yesterday's daily playlist is merged into history then deleted\n\n### QR Login\nClick 'Bind account' in the plugin config: NetEase shows a login URL rendered as a QR by the server; QQ Music and KuGou Music show the official QR image. Credentials are stored encrypted on your own MusicFlow instance (host.storage); logs show fingerprints only (first 6 chars + length). Password login is not supported.\n\n### Source gating\nAll three tiers enforce gates: ① local library match (host.songs.match, title/artist/duration/album scoring) → ② WebDAV → ③ (optional, off by default) cross-plugin online completion passing album + duration for the host-side four-dimension verification. This plugin never builds online stream URLs itself.\n\n### Privacy\nFor personal use only; connects directly to the official platform APIs with no external relay service. Credentials never leave your MusicFlow instance."
+      documentation: "### Features\nFetches personal Daily Recommendations from NetEase Cloud Music / QQ Music / KuGou Music and produces playlists after strict local-library matching:\n- Daily playlist: `<Platform> Daily Recommendations <date>` (fixed playlist id; the name carries today's date and is updated daily)\n- History: union of the last N days (configurable, default 7), deduplicated (newest first); yesterday's daily playlist is merged into history then deleted\n\n### QR Login\nClick 'Bind account' in the plugin config: NetEase shows a login URL rendered as a QR by the server; QQ Music and KuGou Music show the official QR image. Credentials are stored encrypted on your own MusicFlow instance (host.storage); logs show fingerprints only (first 6 chars + length). Password login is not supported.\n\n### Source gating\nAll three tiers enforce gates: ① local library match (host.songs.match, title/artist/duration/album scoring) → ② WebDAV → ③ (optional, off by default) cross-plugin online completion passing album + duration for the host-side four-dimension verification. This plugin never builds online stream URLs itself.\n\n### Privacy\nFor personal use only; connects directly to the official platform APIs with no external relay service. Credentials never leave your MusicFlow instance.\n\n### Custom cron sync (different from the global daily scheduled task)\nBesides the global \"Daily Scheduled Sync\" in system settings (fixed daily time, controlled by the global master switch and the \"Participate in daily scheduled sync\" switch), this plugin also supports **its own cron schedule**: enable \"Enable custom cron sync\" and fill in a cron expression under the \"Scheduling\" group on the plugin config page.\n- The two are **independent**: this schedule is not affected by the global daily time or master switch, and does not replace \"Participate in daily scheduled sync\"; if both fire in the same minute, the per-plugin job lock skips the second run.\n- Standard 5-field cron (minute hour day month weekday, server local time, minute granularity), e.g. `0 4 * * *` means 04:00 daily; `? L W #` and English aliases are not supported.\n- Fires the plugin's `runDailyJob` through the host task channel (serial lock, task persistence, retry/circuit-breaker); first enable only records a baseline, re-enabling after off does not catch up, and invalid expressions cannot be saved."
     }
   }
 };

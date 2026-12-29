@@ -20,7 +20,7 @@ globalThis.__mfPlugin = {
   manifest: {
     id: "huawei-chart",
     name: "华为音乐榜单",
-    version: "1.2.4",
+    version: "1.3.0",
     type: "recommender",
     playlistPolicy: "shared-source",
     schedules: true,
@@ -107,9 +107,24 @@ globalThis.__mfPlugin = {
         ],
         help: "选择在歌单页「筛选歌单」下拉中显示哪些平台,未选中的平台不会出现在筛选列表。默认全选。",
       },
+      {
+        "key": "syncCronEnabled",
+        "label": "启用自定义 cron 定时同步",
+        "group": "schedule",
+        "type": "switch",
+        "default": false,
+        "help": "打开后按下方 cron 表达式定时执行本插件的同步。这是本插件自己的定时，与系统设置里的「每日定时同步」全局任务相互独立：不受其执行时刻和总开关影响，也不替代原来的「参与每日定时同步」开关。默认关闭。"
+      },
+      {
+        "key": "syncCronExpr",
+        "label": "cron 表达式（自定义定时）",
+        "group": "schedule",
+        "type": "text",
+        "help": "标准 5 段 cron：分 时 日 月 周（服务器本地时区，分钟粒度）。例：0 4 * * *（每天 04:00）。支持 *、*/n、a、a-b、a-b/n 和逗号列表；不支持 ? L W # 与英文别名。仅在上方开关打开后生效；保存时会校验，非法表达式无法保存。"
+      }
     ],
     documentation:
-      "### 功能介绍\n自动抓取华为音乐官方榜单并同步到本地音乐库，支持多选榜单，在首页「本地歌单」分区展示（直连本地库播放，无需导入）。\n\n### 配置说明\n- 选择要同步的榜单，可以多选；\n- 配置首页「本地歌单」展示的榜单数量；\n- 首页按所选榜单独立展示分区。",
+      "### 功能介绍\n自动抓取华为音乐官方榜单并同步到本地音乐库，支持多选榜单，在首页「本地歌单」分区展示（直连本地库播放，无需导入）。\n\n### 配置说明\n- 选择要同步的榜单，可以多选；\n- 配置首页「本地歌单」展示的榜单数量；\n- 首页按所选榜单独立展示分区。\n\n### 自定义 cron 定时同步（与全局每日定时任务的区别）\n本插件除了参与系统设置里的「每日定时同步」全局任务（每天定点，受全局总开关与「参与每日定时同步」开关控制）外，还支持**本插件自己的 cron 定时**：在插件配置页「定时同步」分组打开「启用自定义 cron 定时同步」并填写 cron 表达式即可。\n- 两者**相互独立**：不受系统设置里的全局每日时刻与总开关影响，也不替代「参与每日定时同步」；同一分钟撞车时由任务串行锁跳过第二次。\n- cron 为标准 5 段（分 时 日 月 周，服务器本地时区，分钟粒度），如 `0 4 * * *` 表示每天 04:00；不支持 `? L W #` 与英文别名。\n- 到点复用宿主任务通道执行 `runDailyJob`（串行、任务落库、失败重试/熔断）；首次开启只登记基线，关闭后重新打开不补跑；表达式非法无法保存。",
 
     i18n: {
   "en": {
@@ -184,9 +199,17 @@ globalThis.__mfPlugin = {
       "batchParallel": {
         "label": "Allow parallel execution",
         "help": "Off (default): this plugin's scheduled/batch jobs always run serially in the global queue; On: allowed to run in parallel with other plugins that enable this switch (uses more CPU but is faster)."
+      },
+      "syncCronEnabled": {
+        "label": "Enable custom cron sync",
+        "help": "When on, syncs this plugin on the cron expression below. This is a per-plugin schedule, independent of the global \"Daily Scheduled Sync\" in system settings: it is not affected by the global time or master switch, and does not replace the \"Participate in daily scheduled sync\" switch. Off by default."
+      },
+      "syncCronExpr": {
+        "label": "Cron expression (custom schedule)",
+        "help": "Standard 5-field cron: minute hour day month weekday (server local time, minute granularity). Example: 0 4 * * * (04:00 daily). Supports *, */n, a, a-b, a-b/n and comma lists; ? L W # and English aliases are not supported. Only takes effect when the switch above is on; validated on save, invalid expressions cannot be saved."
       }
     },
-        "documentation": "### Features\nAutomatically fetches Huawei Music official charts and syncs them into the local music library. Supports multi-selecting charts; charts are shown in the \"Local Playlists\" section on the home page (played straight from the local library, no import needed).\n\n### Playlist & song search (new in v1.1.0 / v1.1.1)\nLike go-music-dl: joins the \"aggregate\" search modes and can be selected standalone — playlists on the playlist page (v1.1.0), songs on the music page (v1.1.1). Open a playlist to preview/play directly or import it into the library; imported songs are cross-verified against Huawei's own catalog via the import gate (search capability).\n\n### Configuration\n- Select the charts to sync (multi-select);\n- Configure how many charts the \"Local Playlists\" section shows on the home page;\n- The home page shows a separate section per selected chart;\n- \"Playlist filter platforms\" controls whether Huawei Music appears in the playlist page filter dropdown."
+        "documentation": "### Features\nAutomatically fetches Huawei Music official charts and syncs them into the local music library. Supports multi-selecting charts; charts are shown in the \"Local Playlists\" section on the home page (played straight from the local library, no import needed).\n\n### Playlist & song search (new in v1.1.0 / v1.1.1)\nLike go-music-dl: joins the \"aggregate\" search modes and can be selected standalone — playlists on the playlist page (v1.1.0), songs on the music page (v1.1.1). Open a playlist to preview/play directly or import it into the library; imported songs are cross-verified against Huawei's own catalog via the import gate (search capability).\n\n### Configuration\n- Select the charts to sync (multi-select);\n- Configure how many charts the \"Local Playlists\" section shows on the home page;\n- The home page shows a separate section per selected chart;\n- \"Playlist filter platforms\" controls whether Huawei Music appears in the playlist page filter dropdown.\n\n### Custom cron sync (different from the global daily scheduled task)\nBesides the global \"Daily Scheduled Sync\" in system settings (fixed daily time, controlled by the global master switch and the \"Participate in daily scheduled sync\" switch), this plugin also supports **its own cron schedule**: enable \"Enable custom cron sync\" and fill in a cron expression under the \"Scheduling\" group on the plugin config page.\n- The two are **independent**: this schedule is not affected by the global daily time or master switch, and does not replace \"Participate in daily scheduled sync\"; if both fire in the same minute, the per-plugin job lock skips the second run.\n- Standard 5-field cron (minute hour day month weekday, server local time, minute granularity), e.g. `0 4 * * *` means 04:00 daily; `? L W #` and English aliases are not supported.\n- Fires the plugin's `runDailyJob` through the host task channel (serial lock, task persistence, retry/circuit-breaker); first enable only records a baseline, re-enabling after off does not catch up, and invalid expressions cannot be saved."
   }
 },
   },

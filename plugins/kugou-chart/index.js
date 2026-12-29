@@ -16,7 +16,7 @@ globalThis.__mfPlugin = {
   manifest: {
     id: "kugou-chart",
     name: "酷狗榜单",
-    version: "1.9.0",
+    version: "1.9.1",
     type: "recommender",
     playlistPolicy: "shared-source",
     schedules: true,
